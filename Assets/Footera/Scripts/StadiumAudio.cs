@@ -35,9 +35,9 @@ namespace Footera
             step=Impact("Passo na grama",.095f,76,.55f,678,0);
             for(int i=0;i<3;i++)
             {
-                taps[i]=Impact("Toque "+i,.09f,135+i*13,.25f,41+i,0);
-                kicks[i]=Impact("Passe "+i,.14f,112+i*12,.39f,72+i,0);
-                shots[i]=Impact("Chute "+i,.20f,82+i*11,.43f,155+i,0);
+                taps[i]=Impact("Toque "+i,.09f,135+i*13,.25f,(uint)(41+i),0);
+                kicks[i]=Impact("Passe "+i,.14f,112+i*12,.39f,(uint)(72+i),0);
+                shots[i]=Impact("Chute "+i,.20f,82+i*11,.43f,(uint)(155+i),0);
             }
             ambience.clip=crowd;
             ambience.volume=.18f;
