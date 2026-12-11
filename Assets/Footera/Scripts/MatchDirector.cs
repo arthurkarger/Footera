@@ -70,7 +70,7 @@ namespace Footera
                 pending.Pass=input.Pass; pending.Through=input.Through;
                 pending.Lob=input.Lob; pending.Shoot=input.Shoot;
             }
-            if(input.Shoot) { pending.ShotPower=input.ShotPower; pending.LowShot=input.LowShot; pending.Finesse=input.Finesse; pending.Chip=input.Chip; }
+            if(input.Shoot || input.Lob) { pending.ShotPower=input.ShotPower; pending.LowShot=input.LowShot; pending.Finesse=input.Finesse; pending.Chip=input.Chip; }
             pending.Tackle|=input.Tackle; pending.Switch|=input.Switch;
             accumulated+=Mathf.Min(Time.deltaTime,.1f);
             while(accumulated>=Tick)
@@ -123,6 +123,11 @@ namespace Footera
             marker.position=players[match.Selected].Root.position;
             var target=World(match.Ball)*.80f+players[match.Selected].Root.position*.20f;
             target+=World(MatchModel.Limit(match.BallVelocity*.10f,2.8f));
+            if(match.CornerReady)
+            {
+                var area=new Vector3(Mathf.Sign(match.Ball.X)*43,0,0);
+                target=Vector3.Lerp(World(match.Ball),area,.51f);
+            }
             float cinematic=0;
             if(celebrating && match.CelebratingPlayer>=0)
             {
@@ -132,7 +137,7 @@ namespace Footera
             target.x=Mathf.Clamp(target.x,Mathf.Lerp(-47,-53,cinematic),Mathf.Lerp(47,53,cinematic));
             target.z=Mathf.Clamp(target.z,-32,32);
             focus=Vector3.SmoothDamp(focus,target,ref followSpeed,celebrating?.22f:.17f,110,dt);
-            float zoom=1+Mathf.Clamp01(match.BallVelocity.Length()/34f)*.12f;
+            float zoom=match.CornerReady?1.58f:1+Mathf.Clamp01(match.BallVelocity.Length()/34f)*.12f;
             broadcast.fieldOfView=Mathf.Lerp(broadcast.fieldOfView,Mathf.Lerp(37*zoom,30,cinematic),1-Mathf.Exp(-4*dt));
             broadcast.transform.position=focus+Vector3.Lerp(new Vector3(0,25,-29),new Vector3(0,8,-12),cinematic);
             broadcast.transform.LookAt(focus);

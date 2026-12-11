@@ -51,7 +51,7 @@ namespace Footera
                 Sprint=Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift),
                 Protect=Input.GetKey(KeyCode.L)
             };
-            bool possession=model.Attacking && model.State==Phase.Playing;
+            bool possession=(model.Attacking || model.AerialChance) && model.State==Phase.Playing;
             cmd.Through=Input.GetKeyDown(KeyCode.E);
             cmd.Lob=Input.GetKeyDown(KeyCode.R);
             cmd.Pressure=Input.GetKey(KeyCode.K);
@@ -89,7 +89,12 @@ namespace Footera
                     }
                     else if(sprint.Contains(point)) sprintFinger=touch.fingerId;
                     else if(protect.Contains(point) && possession) protectFinger=touch.fingerId;
-                    else if(swap.Contains(point)) { if(possession) { if(sprintFinger>=0) cmd.Lob=true; else cmd.Through=true; } else cmd.Switch=true; }
+                    else if(swap.Contains(point))
+                    {
+                        if(!possession) cmd.Switch=true;
+                        else if(sprintFinger>=0 && !model.CornerReady) cmd.Lob=true;
+                        else cmd.Through=true;
+                    }
                 }
                 bool ended=touch.phase==TouchPhase.Ended || touch.phase==TouchPhase.Canceled;
                 if(touch.fingerId==shotFinger && ended)
@@ -116,6 +121,17 @@ namespace Footera
             cmd.Sprint |= sprintFinger>=0;
             cmd.Protect |= protectFinger>=0 && possession;
             cmd.Pressure |= protectFinger>=0 && !possession;
+            if(model.OnWing && cmd.Through && cmd.Protect)
+            {
+                cmd.Through=false;
+                cmd.Lob=true;
+            }
+            // R or sprint + through from a wing. Protect drives it low, a chip modifier adds loft.
+            if(cmd.Lob && (model.OnWing || model.CornerReady))
+            {
+                cmd.LowShot=cmd.Protect;
+                cmd.Chip=!cmd.LowShot && (Input.GetKey(KeyCode.LeftControl)||Input.GetKey(KeyCode.RightControl));
+            }
             var raw=MatchModel.Limit(new V2(x,y),1);
             float magnitude=raw.Length();
             cmd.Move=magnitude<=.12f?V2.Zero:raw*((magnitude-.12f)/(.88f*magnitude));
@@ -173,13 +189,19 @@ namespace Footera
                 Panel(pad,"",new Color(.04f,.08f,.10f,.46f),15,true);
                 var center=pad.center+stick*pad.width*.36f;
                 Panel(new Rect(center.x-25,center.y-25,50,50),"",new Color(1,1,1,.48f),15,true);
-                Panel(pass,m.Attacking?"Passe":"Pressão",navy,15,true);
-                Panel(action,m.Attacking?"Chute":"Desarme",navy,16,true);
-                Panel(swap,m.Attacking?"Enfiada":"Trocar",navy,13,true);
+                bool attack=m.Attacking || m.AerialChance;
+                bool corner=m.CornerReady && attack;
+                Panel(pass,corner?"Curto":attack?"Passe":"Pressão",navy,15,true);
+                Panel(action,corner?"Cruzar":attack?"Chute":"Desarme",navy,16,true);
+                string contextual=corner || (m.OnWing && protectFinger>=0)?"Rasteiro":
+                    m.OnWing && sprintFinger>=0?"Cruzar":"Enfiada";
+                Panel(swap,attack?contextual:"Trocar",navy,13,true);
                 Panel(sprint,"Correr",sprintFinger>=0?new Color(.15f,.45f,.65f):navy,14,true);
                 if(m.Attacking) Panel(protect,"Proteger",protectFinger>=0?new Color(.15f,.45f,.65f):navy,12,true);
             }
             else Panel(new Rect(w/2-284,h-35,568,28),
+                m.CornerReady && m.Attacking?"WASD mirar · Espaço curto · J segure e solte para cruzar · I rasteiro · Ctrl + J alto":
+                m.OnWing && m.Attacking?"R cruzar · L + R rasteiro · Ctrl + R alto · Espaço passe · J chute":
                 "WASD · Espaço passe · E enfiada · J chute · I rasteiro · K pressão · Shift correr · L proteger · Tab troca",navy,11);
             if(m.ShotPowerPreview>0)
             {

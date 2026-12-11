@@ -239,6 +239,8 @@ namespace Footera
                 int carrierId = m.Owner >= 0 ? m.Owner : m.IntendedReceiver;
                 bool ourBall = carrierId >= 0 && m.Players[carrierId].Team == team;
                 var intercept = MatchModel.ClampField(ball + m.BallVelocity * .22f, .6f);
+                bool flight=m.HighBall && m.BallMode!=BallState.Shot && m.FlightTime>=MatchTuning.Reaction;
+                if(flight) intercept=MatchModel.ClampField(ball+Limit(m.DropPoint-ball,13),.5f);
                 int press = PickPresser(m,team,intercept);
                 Presser[team] = press;
                 previousPress[team]=press;
@@ -344,6 +346,28 @@ namespace Footera
                         var gap=target-m.Players[mate].Position;
                         if(gap.LengthSquared()<16) target+=MatchModel.Unit(gap,p.Facing)*2.8f;
                     }
+                    bool delivery=ourBall && (m.OnWing || m.Crossing);
+                    if(delivery && i!=carrierId && i!=m.LastPasser && p.Slot>=6)
+                    {
+                        float side=m.Crossing?Math.Sign(m.Players[m.LastPasser].Position.Y):Math.Sign(ball.Y);
+                        if(p.Slot>=9)
+                        {
+                            bool near=p.Slot==9;
+                            target=new Vector2(p.Attack*(near?45:43),side*(near?3.4f:-4.5f));
+                            role=Role.Run;
+                        }
+                        else if(p.Slot==6 || p.Slot==7)
+                        {
+                            target=new Vector2(p.Attack*(p.Slot==6?37:40),side*(p.Slot==6?-7:1));
+                            role=Role.Support;
+                        }
+                    }
+                    if(m.BallMode==BallState.Shot && team==m.LastTouch && i!=m.LastPasser && p.Slot>=9)
+                    {
+                        // Follow up on opposite sides of the keeper without crossing the shot line.
+                        target=new Vector2(46*p.Attack,p.Slot==9?4:-4);
+                        role=Role.Run;
+                    }
                     bool preparingShot = m.Owner >= 0 && team == 0 && m.Attacking && m.ShotPowerPreview > 0;
                     bool shotInFlight = m.BallMode==BallState.Shot && team==m.LastTouch;
                     if ((preparingShot || shotInFlight) && i!=(preparingShot ? m.Owner : m.LastPasser))
@@ -357,7 +381,7 @@ namespace Footera
                             target=p.Position+MatchModel.Unit(lateral,new Vector2(-axis.Y,axis.X))*3;
                     }
                     target=MatchModel.ClampField(target,1);
-                    bool urgent=role==Role.Press || role==Role.Cover || Roles[i]==Role.Press || Roles[i]==Role.Cover ||
+                    bool urgent=delivery || flight || role==Role.Press || role==Role.Cover || Roles[i]==Role.Press || Roles[i]==Role.Cover ||
                         role==Role.Receive || role==Role.Carry || role==Role.Keeper ||
                         preparingShot || shotInFlight || changed;
                     // Commit to an off-ball decision briefly, with immediate transitions for urgent tasks.
@@ -516,12 +540,25 @@ namespace Footera
                     if(runLane<1)runScore-=3;
                     if(runScore>best){best=runScore;action=3;aim=Unit(runPoint-m.Ball,forward);}
                 }
+                if(m.OnWing && mate.Position.X*p.Attack>30 && Math.Abs(mate.Position.Y)<13)
+                {
+                    float crossValue=6.4f+Math.Min(space,5)*.64f+Math.Min(4,Math.Abs(p.Position.Y)*.12f)
+                        -Math.Abs(44-mate.Position.X*p.Attack)*.23f;
+                    if(crossValue>best)
+                    {
+                        best=crossValue;
+                        action=clear>2.4f && distance<25?6:5;
+                        aim=Unit(point-m.Ball,forward);
+                        power=mate.Position.Y*p.Position.Y<0?.82f:.42f;
+                    }
+                }
                 if(distance>19 && distance<42 && (p.Slot==0 || clear<1.1f) && space>2)
                 {
                     float loftScore=score+2.2f-Math.Min(3,clear)*.9f+Math.Min(5,space)*.18f;
                     if(loftScore>best){best=loftScore;action=4;aim=Unit(delta,forward);}
                 }
             }
+            if(action>=5 && m.Cross(id,aim,power,action==6)) return;
             if(action==1)m.Shoot(id,aim,power,low,finesse);
             else if(action>=2)m.Pass(id,aim,through:action==3,loft:action==4);
             else if(held>3.2f || p.Slot==0)m.Pass(id,forward,loft:p.Slot==0);

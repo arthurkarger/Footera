@@ -12,6 +12,9 @@ Abra a raiz do projeto pelo Unity Hub, aguarde a importação e abra **Assets/Fo
 | Caminhar | Alt + movimento | Incline parcialmente o analógico |
 | Passar | Espaço | Passe |
 | Enfiada / lançamento | E / R | Enfiada / segure Correr e toque em Enfiada |
+| Cruzar pela ponta | R alto, L + R rasteiro | Segure Correr e toque em Enfiada para cruzar por cima, ou segure Proteger e toque em Enfiada para cruzar rasteiro |
+| Escanteio | Mire, carregue J e solte. Ctrl + J para mais altura, I rasteiro ou Espaço curto | Mire, carregue Cruzar e solte. Arraste para cima para mais altura, toque em Rasteiro ou Curto |
+| Cabeceio ou voleio | Solte J antes do contato. Espaço para desviar a um companheiro | Solte Chute antes do contato. Passe para desviar a um companheiro |
 | Chute forte | Segure e solte J | Segure e solte Chute |
 | Rasteira | Segure e solte I | Deslize para baixo ao soltar Chute |
 | Colocada | Segure L ao soltar J | Solte Chute acima do botão |
@@ -21,7 +24,7 @@ Abra a raiz do projeto pelo Unity Hub, aguarde a importação e abra **Assets/Fo
 | Trocar de marcador | Tab | Trocar |
 | Jogar novamente após o apito final | Enter | Jogar novamente |
 
-Aponte antes de passar para escolher um companheiro naquela direção. O controle troca para o destinatário. Durante a recepção, aponte e toque em passe ou chute para jogar de primeira. Para tabelar, aponte de volta para quem fez o passe. A direção lateral no chute ajusta a mira dentro da baliza. A bola livre pode ser dominada ou interceptada pelos dois times. Laterais, escanteios e tiros de meta usam reposição simplificada com a bola no pé.
+Aponte antes de passar para escolher um companheiro naquela direção. O controle troca para o destinatário. Durante a recepção, aponte e toque em passe ou chute para jogar de primeira. Para tabelar, aponte de volta para quem fez o passe. A direção lateral no chute ajusta a mira dentro da baliza. A bola livre pode ser dominada ou interceptada pelos dois times. Na ponta, cruze antes de chegar à área para adiantar a bola na corrida do atacante. No escanteio, uma carga maior favorece o segundo poste. O salto é automático e depende do alcance e do tempo de chegada. Laterais e tiros de meta usam reposição simplificada com a bola no pé.
 
 ## Build
 

@@ -39,7 +39,7 @@ namespace Footera
             renderer.quality=SkinQuality.Bone1;
             renderer.shadowCastingMode=ShadowCastingMode.Off;
             renderer.receiveShadows=false;
-            renderer.localBounds=new Bounds(new Vector3(0,0,0),new Vector3(3.7f,4.5f,3.7f));
+            renderer.localBounds=new Bounds(new Vector3(0,0,0),new Vector3(3.7f,5.4f,3.7f));
             var animator=Root.gameObject.AddComponent<Animator>();
             animator.applyRootMotion=false;
             animator.cullingMode=AnimatorCullingMode.AlwaysAnimate;
@@ -60,7 +60,7 @@ namespace Footera
             if(k==MotionKind.Celebrate) return MatchModel.CelebrationDuration;
             if(k==MotionKind.Miss) return 1.05f;
             if(k==MotionKind.Slide || k==MotionKind.Dive) return .66f;
-            if(k==MotionKind.Parry || k==MotionKind.Catch) return .48f;
+            if(k==MotionKind.Punch || k==MotionKind.Parry || k==MotionKind.Catch) return .48f;
             if(k==MotionKind.Touch) return .14f;
             return Strike(k)?.44f:.32f;
         }
@@ -102,7 +102,7 @@ namespace Footera
             float smooth=1-Mathf.Exp(-12*dt);
             lean=Mathf.Lerp(lean,Mathf.Clamp(accel*.24f,-11,12),smooth);
             turn=Mathf.Lerp(turn,Mathf.Clamp(yaw*.32f,-14,14),smooth);
-            bool incoming=match.IntendedReceiver==id && match.PassTimeLeft<.25f;
+            bool incoming=match.IntendedReceiver==id && match.PassTimeLeft<.25f && match.Height<.85f;
             meetingWeight=incoming?Mathf.Clamp01((.22f-match.PassTimeLeft)/.22f):0;
             if(meetingWeight>0)
             {
@@ -142,9 +142,15 @@ namespace Footera
 
             float t=duration>0?Mathf.Clamp01(age/duration):1;
             float fade=1-Mathf.SmoothStep(0,1,t);
-            bool save=action==MotionKind.Dive || action==MotionKind.Parry || action==MotionKind.Catch;
+            var jump=p.Jump;
+            float liftWeight=Mathf.Clamp01(jump.Height/.34f);
+            float compress=jump.Preparation>0?Mathf.Sin(Mathf.PI*jump.Preparation/.075f):
+                Mathf.Sin(Mathf.PI*jump.Landing/.23f);
+            bool heading=action==MotionKind.Header || action==MotionKind.HeadControl;
+            bool overhead=action==MotionKind.Punch || (action==MotionKind.Catch && contact.y>1.45f);
+            bool save=action==MotionKind.Punch || action==MotionKind.Dive || action==MotionKind.Parry || action==MotionKind.Catch;
             float extension=action==MotionKind.Dive ? Mathf.SmoothStep(0,1,t/.30f)*fade : fade;
-            float low=action==MotionKind.Slide?.54f:save ? (action==MotionKind.Catch ?
+            float low=action==MotionKind.Slide?.54f:save && !overhead ? (action==MotionKind.Catch ?
                 .36f*Mathf.Clamp01(1.1f-contact.y):.42f):0;
             float keeper=p.Slot==0 && sight.sqrMagnitude<420?1:0;
             float flank=activeFoot==0?-1:1;
@@ -153,7 +159,8 @@ namespace Footera
                 + StrideMath.HipDrop(speed) + .009f*(1+Mathf.Sin(breath));
             var hips=bones[0];
             hips.localPosition=PlayerSkeleton.Bind[0]+new Vector3(0,-crouch-.026f*Mathf.Abs(Mathf.Sin(phase*Mathf.PI*2))*Mathf.Clamp01(speed/3),0);
-            if(save && action!=MotionKind.Catch)
+            hips.localPosition+=Vector3.up*(jump.Height-.125f*compress);
+            if(save && !overhead && action!=MotionKind.Catch)
                 hips.localPosition+=new Vector3(flank*.32f*extension,Mathf.Sin(Mathf.PI*t)*.075f,0);
             var chest=bones[1];
             chest.localRotation*=Quaternion.Euler(lean+keeper*9+prep*7+carry*(3+speed*.45f),turn-prep*flank*19,turn*.45f);
@@ -162,15 +169,26 @@ namespace Footera
             var look=Root.InverseTransformDirection(ball-bones[2].position);
             bones[2].localRotation*=Quaternion.Euler(Mathf.Clamp(-Mathf.Atan2(look.y,new Vector2(look.x,look.z).magnitude)*Mathf.Rad2Deg,-18,21),
                 Mathf.Clamp(Mathf.Atan2(look.x,look.z)*Mathf.Rad2Deg,-45,45),0);
+            chest.localRotation*=Quaternion.Euler(15*compress-12*liftWeight,0,0);
             if(fade>0)
             {
+                if(heading)
+                {
+                    float nod=action==MotionKind.Header?26:10;
+                    chest.localRotation*=Quaternion.Euler((nod+8)*fade,flank*12*fade,0);
+                    bones[2].localRotation*=Quaternion.Euler(nod*fade,0,0);
+                }
+                if(action==MotionKind.Chest)
+                    chest.localRotation*=Quaternion.Euler((-19+29*Mathf.Clamp01(t*3))*fade,flank*9*fade,0);
+                if(action==MotionKind.Thigh)
+                    chest.localRotation*=Quaternion.Euler(-10*fade,flank*14*fade,0);
                 if(action==MotionKind.Cross || action==MotionKind.Inside)
                     hips.localRotation*=Quaternion.Euler(0,flank*22*fade,flank*8*fade);
                 if(action==MotionKind.Volley) hips.localRotation*=Quaternion.Euler(-15*fade,0,flank*24*fade);
                 if(action==MotionKind.Receive || action==MotionKind.Intercept)
                     chest.localRotation*=Quaternion.Euler(9*fade,flank*16*fade,0);
                 if(Kick(action)) chest.localRotation*=Quaternion.Euler(11*fade,flank*(Strike(action)?32:19)*fade,-flank*9*fade);
-                if(save)
+                if(save && !overhead)
                 {
                     hips.localRotation*=Quaternion.Euler(13*extension,0,-flank*(action==MotionKind.Catch?8:67)*extension);
                     if(action==MotionKind.Catch) chest.localRotation*=Quaternion.Euler(32*fade*Mathf.Clamp01(1.2f-contact.y),0,0);
@@ -183,6 +201,9 @@ namespace Footera
                 int arm=9+3*f;
                 float sign=f==0?-1:1;
                 bones[arm].localRotation*=Quaternion.Euler(-keeper*26,0,sign*(keeper*14+prep*18));
+                float spread=liftWeight*52+compress*20+(heading || action==MotionKind.Chest?24*fade:0);
+                bones[arm].localRotation*=Quaternion.Euler(-liftWeight*26,0,sign*spread);
+                bones[arm+1].localRotation*=Quaternion.Euler(-liftWeight*32,0,0);
                 if(action==MotionKind.Celebrate || action==MotionKind.Miss)
                 {
                     float lift=action==MotionKind.Celebrate
@@ -194,19 +215,38 @@ namespace Footera
                 else if(Kick(action) || action==MotionKind.Block)
                     bones[arm].localRotation*=Quaternion.Euler(-sign*flank*18*fade,0,sign*35*fade);
             }
-            if(blendAge<.075f)
+            if(blendAge<.075f && !heading && action!=MotionKind.Chest)
                 for(int i=0;i<bones.Length;i++) bones[i].localRotation=Quaternion.Slerp(outgoing[i],bones[i].localRotation,.35f+.65f*blendAge/.075f);
-            if(save && fade>0)
+            if((save && fade>0) || (p.Slot==0 && liftWeight>0))
                 for(int f=0;f<2;f++)
                 {
                     int arm=9+3*f;
-                    Vector3 reach=contact+Root.right*(f==0?-.12f:.12f);
-                    if(action==MotionKind.Catch)
+                    bool rising=(!save || fade<=0) && liftWeight>0;
+                    Vector3 reach=(rising?ball:contact)+Root.right*(f==0?-.12f:.12f);
+                    if(action==MotionKind.Punch && !rising) reach+=Root.forward*(.25f*Mathf.Clamp01(t*4));
+                    if(action==MotionKind.Catch && !rising)
                         reach=Vector3.Lerp(reach,chest.position+Root.forward*.21f+Root.right*(f==0?-.13f:.13f),Mathf.SmoothStep(0,1,t*2));
-                    Solve(bones[arm],bones[arm+1],bones[arm+2],Vector3.Lerp(bones[arm+2].position,reach,extension),-Root.forward+Root.right*(f==0?-1:1));
+                    Solve(bones[arm],bones[arm+1],bones[arm+2],Vector3.Lerp(bones[arm+2].position,reach,rising?liftWeight:extension),-Root.forward+Root.right*(f==0?-1:1));
                 }
             if(!close && distance>3000) return;
-            for(int f=0;f<2;f++) Foot(f,v,speed,flank,fade,t,reset);
+            for(int f=0;f<2;f++)
+            {
+                int thigh=3+3*f;
+                if(jump.Height>0)
+                {
+                    supporting[f]=false;
+                    plant[f]=liftOff[f]=Ground(bones[thigh+2].position);
+                    float knee=(f==activeFoot?55:32)*liftWeight;
+                    bones[thigh].localRotation=Quaternion.Euler(-knee,0,0);
+                    bones[thigh+1].localRotation=Quaternion.Euler(knee*1.44f,0,0);
+                }
+                else Foot(f,v,speed,flank,fade,t,reset);
+                if(action==MotionKind.Thigh && f==activeFoot && fade>0)
+                {
+                    bones[thigh].localRotation=Quaternion.Slerp(bones[thigh].localRotation,Quaternion.Euler(-76,0,0),fade);
+                    bones[thigh+1].localRotation=Quaternion.Slerp(bones[thigh+1].localRotation,Quaternion.Euler(82,0,0),fade);
+                }
+            }
         }
 
         static Vector3 Ground(Vector3 p) { p.y=.105f; return p; }

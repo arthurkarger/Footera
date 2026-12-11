@@ -164,10 +164,14 @@ namespace Footera
                     case MotionKind.Touch:
                         if(touchCooldown<=0){Effect(Pick(taps),.24f,pan);touchCooldown=.08f;}
                         break;
+                    case MotionKind.Chest:
+                    case MotionKind.Thigh:
+                    case MotionKind.HeadControl:
                     case MotionKind.Receive:
                     case MotionKind.Intercept:
                         if(touchCooldown<=0){Effect(RecordedOr(recordedReceive,Pick(taps)),.33f,pan);touchCooldown=.08f;}
                         break;
+                    case MotionKind.Header:
                     case MotionKind.Pass:
                     case MotionKind.FirstPass:
                     case MotionKind.Through:
@@ -183,6 +187,7 @@ namespace Footera
                         Effect(RecordedOr(recordedShot,Pick(shots)),.76f,pan);
                         if(Math.Abs(m.Ball.X)>25)React(gasp,.34f,.62f);
                         break;
+                    case MotionKind.Punch:
                     case MotionKind.Parry:
                     case MotionKind.Catch:
                     case MotionKind.Block:

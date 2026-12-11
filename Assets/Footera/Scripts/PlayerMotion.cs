@@ -7,7 +7,7 @@ namespace Footera
 
     public enum MotionKind { None, Touch, Receive, Intercept, Pass, FirstPass, Through, Loft, Cross,
         Drive, Inside, Low, Chip, Volley, FirstShot, Tackle, Slide, Bump, Block, Dive, Catch, Parry,
-        Celebrate, Miss }
+        Celebrate, Miss, Header, HeadControl, Chest, Thigh, Punch }
 
     // Presentation snapshot. One per player; the fixed-step model never reads it to resolve play.
     public struct PlayerMotion

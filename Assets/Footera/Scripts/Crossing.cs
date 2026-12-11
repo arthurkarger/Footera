@@ -1,0 +1,216 @@
+using System;
+using System.Numerics;
+
+namespace Footera
+{
+    public sealed partial class MatchModel
+    {
+        public bool CornerReady { get; private set; }
+        public bool Crossing { get; private set; }
+        public bool OnWing => Owner>=0 && Players[Owner].Slot!=0 &&
+            Ball.X*Players[Owner].Attack>18 && Math.Abs(Ball.Y)>16;
+        float cornerTime;
+        int shortOption;
+        Vector2 bend;
+
+        void ResetDelivery()
+        {
+            cushionedBy=-1;
+            Crossing=false;
+            bend=Vector2.Zero;
+            nextForecast=0;
+        }
+
+        // Set-piece positions are relative to the attacking goal line and the flag.
+        static readonly Vector2[] CornerShape = {
+            new Vector2(100,0), new Vector2(49,-12), new Vector2(44,8), new Vector2(21,-9),
+            new Vector2(18,12), new Vector2(12,8), new Vector2(14,-6), new Vector2(18,0),
+            new Vector2(8,28), new Vector2(10,5), new Vector2(9,-4)
+        };
+
+        void SetCorner(int team,Vector2 spot)
+        {
+            int start=team*11, opponents=(1-team)*11;
+            int sign=team==0?1:-1, side=Math.Sign(spot.Y);
+            int taker=start+(side*sign>0?8:5);
+            shortOption=start+(taker==start+8?5:8);
+            for(int slot=0;slot<11;slot++)
+            {
+                var a=Players[start+slot];
+                var d=Players[opponents+slot];
+                var layout=CornerShape[start+slot==shortOption?8:slot];
+                a.Position=new Vector2(sign*(HalfLength-layout.X),side*layout.Y);
+                if(start+slot==taker) a.Position=spot;
+                d.Position=a.Position+new Vector2(1.35f*sign,-.65f*side);
+                if(slot==0) d.Position=new Vector2(sign*(HalfLength-1.7f),side);
+                if(slot==1 || slot==2) d.Position=new Vector2(sign*(slot==1?32:25),side*(slot==1?-14:5));
+                if(start+slot==shortOption) d.Position=new Vector2(sign*42,side*26);
+                if(start+slot==taker) d.Position=new Vector2(sign*47,side*2);
+            }
+            foreach(var p in Players)
+            {
+                p.Velocity=Vector2.Zero;
+                p.PreviousPosition=p.Position;
+                p.Facing=Unit(spot-p.Position,new Vector2(0,-side));
+                p.Motion.Mark(MotionKind.None,p.Position,BallRadius);
+            }
+            Players[taker].Facing=Unit(new Vector2(-sign*.28f,-side),-Vector2.UnitY*side);
+            Restart(taker,"Escanteio");
+            CornerReady=true;
+            cornerTime=0;
+            if(team==1) Selected=Nearest(0,new Vector2(-43,side*4),-1,true);
+        }
+
+        void CornerStep(float dt,Commands input)
+        {
+            cornerTime+=dt;
+            int id=Owner;
+            var taker=Players[id];
+            int sign=taker.Attack, side=Math.Sign(Ball.Y);
+            bool cpu=taker.Team!=0;
+            if(cpu && input.Switch)
+                Selected=Nearest(0,new Vector2(-44,side*3),Selected,true);
+            if(cpu && input.Move.LengthSquared()>.02f)
+            {
+                var controlled=Players[Selected];
+                Approach(controlled,controlled.Position+input.Move*3,dt);
+            }
+            // Time the first runs while the taker sets up. Markers follow with a short delay.
+            for(int slot=5;slot<=10;slot++)
+            {
+                int i=taker.Team*11+slot;
+                if(i==id || i==shortOption) continue;
+                var runner=Players[i];
+                var marker=Players[(1-taker.Team)*11+slot];
+                float wave=(float)Math.Sin(Math.Max(0,cornerTime-.08f*(slot%4))*1.8f);
+                var start=CornerShape[slot];
+                var goal=new Vector2(sign*(HalfLength-start.X+wave*1.8f),side*(start.Y-wave*Math.Sign(start.Y)));
+                Approach(runner,goal,dt);
+                var mark=runner.Position+new Vector2(sign*1.05f,-side*.6f);
+                if(!cpu || marker!=Players[Selected] || input.Move.LengthSquared()<=.02f)
+                    Approach(marker,mark,dt);
+            }
+            SeparatePlayers();
+            if(cpu && cornerTime<1.18f) return;
+            if(!cpu && !input.Shoot && !input.Through && !input.Lob && !input.Pass) return;
+            var aim=input.Move;
+            float power=input.ShotPower>0?input.ShotPower:.6f;
+            bool low=input.LowShot || input.Through;
+            bool shortPass=input.Pass;
+            if(cpu)
+            {
+                float near=BoxSpace(taker.Team,new Vector2(45*sign,4*side));
+                float far=BoxSpace(taker.Team,new Vector2(44*sign,-4*side));
+                shortPass=Math.Max(near,far)<1.5f && BoxSpace(taker.Team,Players[shortOption].Position)>2;
+                power=near>far?.36f:.82f;
+                aim=new Vector2(-sign*.25f,-side);
+                low=near>3 && ClearLane(taker.Team,Players[taker.Team*11+9].Position);
+            }
+            CornerReady=false;
+            if(shortPass)
+            {
+                var point=Players[shortOption].Position;
+                Deliver(id,shortOption,point,Vector2.Distance(point,Ball)/16,0,0,false,MotionKind.Pass);
+            }
+            else Cross(id,aim,power,low,true,!cpu && input.Chip);
+        }
+
+        void Approach(Footballer p,Vector2 target,float dt)
+        {
+            p.PreviousPosition=p.Position;
+            p.Velocity+=Limit(Limit((target-p.Position)*3,4)-p.Velocity,dt*16);
+            p.Position=ClampField(p.Position+p.Velocity*dt,.5f);
+            p.Facing=Unit(Ball-p.Position,p.Facing);
+        }
+
+        float BoxSpace(int team,Vector2 point) =>
+            Vector2.Distance(point,Players[Nearest(1-team,point)].Position);
+
+        bool ClearLane(int team,Vector2 target)
+        {
+            var line=target-Ball;
+            for(int i=(1-team)*11;i<(2-team)*11;i++)
+            {
+                var offset=Players[i].Position-Ball;
+                float t=Bound(Vector2.Dot(offset,line)/Math.Max(.01f,line.LengthSquared()),0,1);
+                if((offset-t*line).LengthSquared()<1.1f) return false;
+            }
+            return true;
+        }
+
+        internal bool Cross(int id,Vector2 aim,float power,bool low,bool corner=false,bool high=false)
+        {
+            if(Owner!=id) return false;
+            var p=Players[id];
+            int sign=p.Attack, side=Math.Sign(Ball.Y);
+            float force=Bound(power<=0?.58f:power,.15f,1);
+            bool early=!corner && Ball.X*sign<35;
+            float across=side*(7-13*force);
+            var focus=new Vector2(sign*(HalfLength-(early?12:8)+aim.X*sign*5),
+                across+aim.Y*1.5f);
+            var axis=Unit(aim,Unit(focus-Ball,p.Facing));
+            float best=float.NegativeInfinity;
+            int target=-1;
+            Vector2 point=default;
+            for(int i=p.Team*11+1;i<(p.Team+1)*11;i++)
+            {
+                var mate=Players[i];
+                if(i==id || (corner && i==shortOption) || Math.Abs(mate.Position.Y)>21 ||
+                    mate.Position.X*sign<(early?19:27)) continue;
+                float travel=Bound(Vector2.Distance(Ball,mate.Position)/(low?24:20),.45f,2.1f);
+                var predicted=mate.Position+Limit(mate.Velocity*travel*.64f,5);
+                var meet=ClampField(predicted+Limit(focus-predicted,travel*(early?4:2.3f)),1);
+                if(Vector2.DistanceSquared(meet,Ball)<25) continue;
+                float score=Vector2.Dot(axis,Unit(meet-Ball,p.Facing))*9-
+                    Vector2.Distance(meet,focus)*.68f+Math.Min(4,BoxSpace(p.Team,meet))*.78f;
+                if(low && !ClearLane(p.Team,meet)) score-=4;
+                if(score<=best) continue;
+                best=score;target=i;point=meet;
+            }
+            if(target<0) return false;
+            float distance=Vector2.Distance(Ball,point);
+            float seconds=low?distance/(20+force*6):
+                Bound(distance/(16+force*7)+(high?.37f:.09f),.93f,2.25f);
+            float arrival=low?0:high?2.12f:1.84f+.24f*force;
+            Deliver(id,target,point,seconds,arrival,low?0:side*sign*(corner?3.6f:2.3f),true,MotionKind.Cross);
+            return true;
+        }
+
+        // Solve once at release. Only gravity, drag, spin and real contacts act during flight.
+        void Deliver(int id,int target,Vector2 point,float seconds,float arrival,float curve,bool cross,MotionKind motion)
+        {
+            var p=Players[id];
+            var line=point-Ball;
+            float t=Math.Max(.12f,seconds);
+            bool air=arrival>BallRadius || Height>BallRadius+.1f;
+            var axis=Unit(line,p.Facing);
+            bend=new Vector2(-axis.Y,axis.X)*curve;
+            float drag=air?MatchTuning.AirDrag:MatchTuning.RollDrag;
+            BallVelocity=line/t+(axis*drag-bend)*(.5f*t);
+            verticalSpeed=air?(Math.Max(BallRadius,arrival)-Height)/t+MatchTuning.Gravity*.5f*t:0;
+            p.ContactDirection=Unit(BallVelocity,p.Facing);
+            if(motion==MotionKind.Cross || motion==MotionKind.Pass)
+            {
+                p.Facing=p.ContactDirection;
+                p.KickPose=.28f;
+            }
+            p.Motion.Mark(motion,Ball,Height);
+            Crossing=cross;
+            passPoint=point;
+            passDuration=t;
+            passElapsed=FlightTime=nextForecast=0;
+            cushionedBy=-1;
+            intendedReceiver=target;
+            receiverMomentum=Players[target].Velocity;
+            kicker=id;
+            LastTouch=p.Team;
+            reclaimDelay=.26f;
+            BallMode=air?BallState.LoftPass:BallState.GroundPass;
+            Owner=-1;
+            protecting=false;
+            intent=default;
+            if(p.Team==0) Selected=target;
+            brain.Reset();
+        }
+    }
+}

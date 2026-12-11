@@ -349,7 +349,6 @@ namespace Footera.Editor
             return lateral;
         }
 
-        [MenuItem("Footera/Run gameplay checks")]
         static void CheckCollectiveAI()
         {
             var m=Fixture(new Vector2(14,4),Vector2.Zero);
@@ -373,6 +372,154 @@ namespace Footera.Editor
             Require(brain.Roles[9]==TeamBrain.Role.Carry,"restart clears tactical commitments");
         }
 
+        static MatchModel CornerFixture(int end,int side)
+        {
+            var m=Fixture(new Vector2(15,2),Vector2.Zero);
+            m.Owner=-1;
+            m.LastTouch=end>0?1:0;
+            m.Ball=new Vector2(end*52.46f,side*20);
+            m.BallVelocity=new Vector2(end*8,0);
+            m.Step(Tick,default);
+            Require(m.CornerReady && m.State==Phase.Restart,"deflection beyond goal line awards a corner");
+            for(int n=0;n<90 && m.State==Phase.Restart;n++) m.Step(Tick,default);
+            Require(m.State==Phase.Playing && m.Players[m.Owner].Attack==end,"correct corner taker");
+            return m;
+        }
+
+        static void CheckCorners()
+        {
+            foreach(int side in new[]{-1,1})
+            {
+                var m=CornerFixture(1,side);
+                var spot=m.Ball;
+                var start=m.Players[9].Position;
+                float clock=m.Remaining;
+                for(int n=0;n<30;n++) m.Step(Tick,default);
+                Require(m.Ball==spot && m.Remaining==clock && m.Players[9].Position!=start,
+                    "set-piece runs begin before ball is in play");
+                m.Step(Tick,new Commands{Pass=true});
+                int receiver=m.IntendedReceiver;
+                Require(receiver>0 && m.PassTimeLeft<.8f && m.BallMode==BallState.GroundPass,"short corner");
+                for(int n=0;n<70 && m.Owner<0;n++) m.Step(Tick,default);
+                Require(m.Owner==receiver,"short option can receive the ball");
+
+                m=CornerFixture(1,side);
+                m.Step(Tick,new Commands{Through=true});
+                Require(m.Crossing && m.BallMode==BallState.GroundPass && m.BallVelocity.Y*side<0,
+                    "driven low corner enters field");
+
+                m=CornerFixture(-1,side);
+                for(int n=0;n<120 && m.CornerReady;n++) m.Step(Tick,default);
+                Require(!m.CornerReady && m.IntendedReceiver>11 && m.LastTouch==1,"opponent takes corner");
+            }
+            var near=CornerFixture(1,1);
+            var far=CornerFixture(1,1);
+            near.Step(Tick,new Commands{Shoot=true,ShotPower=.24f,Move=-Vector2.UnitY});
+            far.Step(Tick,new Commands{Shoot=true,ShotPower=.9f,Move=-Vector2.UnitY,Chip=true});
+            Require(near.ReceivePoint.Y>far.ReceivePoint.Y && far.BallMode==BallState.LoftPass,
+                "charge reaches the far side");
+            float peak=0;
+            int jumps=0;
+            var line=far.ReceivePoint-far.Ball;
+            var origin=far.Ball;
+            float curve=0;
+            for(int n=0;n<160 && far.Crossing;n++)
+            {
+                var previous=far.Ball;
+                far.Step(Tick,new Commands{Shoot=n==8,ShotPower=.7f});
+                Require(Vector2.Distance(previous,far.Ball)<.65f,"continuous cross through contact");
+                peak=Math.Max(peak,far.Height);
+                var offset=far.Ball-origin;
+                curve=Math.Max(curve,Math.Abs(offset.X*line.Y-offset.Y*line.X)/line.Length());
+                foreach(var player in far.Players) if(player.Jump.Height>.1f) jumps|=1<<player.Team;
+            }
+            Require(peak>3 && curve>.35f && jumps==3,"curved cross prompts jumps on both teams");
+            for(int n=0;n<60;n++) far.Step(Tick,default);
+            foreach(var p in far.Players) Require(p.Jump.Height>=0 && p.Jump.Height<.65f,"bounded jump");
+        }
+
+        static MatchModel HighTouch(float contactHeight,int player,Commands input,float speed=12)
+        {
+            var m=Fixture(new Vector2(38,6),Vector2.Zero);
+            m.Owner=-1;
+            m.Selected=9;
+            m.LastTouch=0;
+            var spot=new Vector2(player==11?49:player==14?37:30,0);
+            m.Players[player].Position=spot;
+            m.Players[player].Facing=-Vector2.UnitX;
+            m.Ball=spot-new Vector2(.55f+.25f*speed,0);
+            m.BallVelocity=new Vector2(speed,0);
+            m.Height=contactHeight+.34f;
+            int sequence=(int)m.Players[player].Motion.Sequence;
+            for(int i=0;i<30 && m.Players[player].Motion.Sequence==sequence;i++)
+                m.Step(Tick,i==5?input:default);
+            return m;
+        }
+
+        static void CheckAirContacts()
+        {
+            var shoot=new Commands{Shoot=true,ShotPower=.74f};
+            var m=HighTouch(1.72f,9,shoot);
+            Require(m.Players[9].Motion.Kind==MotionKind.Header && m.BallMode==BallState.Shot &&
+                m.Height>1.47f && m.Ball==m.Players[9].Motion.Point,"shot command heads a reachable high ball");
+            m=HighTouch(.86f,9,shoot);
+            Require(m.Players[9].Motion.Kind==MotionKind.Volley && m.BallMode==BallState.Shot,"waist-high volley");
+            m=HighTouch(1.76f,9,default);
+            Require(m.Players[9].Motion.Kind==MotionKind.HeadControl,"soft header");
+            m=HighTouch(1.24f,9,default);
+            Require(m.Players[9].Motion.Kind==MotionKind.Chest && m.Owner<0,"chest touch leaves ball live");
+            m=HighTouch(.82f,9,default);
+            Require(m.Players[9].Motion.Kind==MotionKind.Thigh,"thigh cushion");
+            m=HighTouch(1.72f,14,default);
+            Require(m.Players[14].Motion.Kind==MotionKind.Header && m.BallVelocity.X<0 && m.Owner<0,
+                "defensive header clears without possession");
+            m=HighTouch(1.72f,9,new Commands{Pass=true,Move=Vector2.UnitX});
+            Require(m.Players[9].Motion.Kind==MotionKind.Header && m.IntendedReceiver==10,
+                "header redirects to a nearby teammate");
+            m=HighTouch(1.48f,11,default);
+            Require(m.Owner==11 && m.Players[11].Motion.Kind==MotionKind.Catch,"keeper catches manageable ball");
+            m=HighTouch(1.48f,11,default,21);
+            Require(m.Owner<0 && m.LastTouch==1 && m.Players[11].Motion.Kind==MotionKind.Punch &&
+                m.BallVelocity.X<0,"keeper punches fast delivery away from goal");
+            m=HighTouch(4.1f,9,shoot);
+            Require(m.Ball.X>31 && m.Owner<0 && m.BallMode!=BallState.Shot,"no contact above reach");
+        }
+
+        static void CheckWingPlay()
+        {
+            foreach(bool low in new[]{false,true})
+            {
+                var m=Fixture(new Vector2(35,0),new Vector2(4,0));
+                m.Players[9].Position=new Vector2(25,24);
+                m.Ball=m.Players[9].Position+Vector2.UnitX*.5f;
+                m.Step(Tick,new Commands{Lob=true,LowShot=low,Move=-Vector2.UnitY});
+                for(int n=0;n<6 && m.Owner>=0;n++) m.Step(Tick,default);
+                Require(m.Crossing && m.IntendedReceiver==10 && m.ReceivePoint.X>35,
+                    "early cross anticipates the runner");
+                Require(m.Players[9].Motion.Kind==MotionKind.Cross,"cross cue at release");
+                var point=m.ReceivePoint;
+                m.Players[10].Position=new Vector2(-30,-20);
+                for(int i=11;i<22;i++) m.Players[i].Position=new Vector2(-42,(i-16)*4);
+                float peak=0;
+                for(int n=0;n<160 && m.PassTimeLeft>Tick;n++)
+                {
+                    m.Step(Tick,default);
+                    peak=Math.Max(peak,m.Height);
+                }
+                Require(Vector2.Distance(m.Ball,point)<.65f && m.Owner<0,"flight stays independent of receiver");
+                Require(low?peak<.3f:peak>2.5f,"driven and lofted delivery profiles");
+                if(!low)
+                {
+                    uint count=m.BounceSoundSequence;
+                    for(int n=0;n<40 && m.BounceSoundSequence==count;n++) m.Step(Tick,default);
+                    Require(m.BounceSoundSequence>count,"missed cross bounces");
+                    m.Step(Tick,default);
+                    Require(m.Height>MatchModel.BallRadius,"ball rises after bounce");
+                }
+            }
+        }
+
+        [MenuItem("Footera/Run gameplay checks")]
         public static void Run()
         {
             PassCase(new Vector2(6,0),Vector2.Zero,false);
@@ -424,6 +571,9 @@ namespace Footera.Editor
             CheckDuel(false);
             CheckDuel(true);
             CheckCollectiveAI();
+            CheckCorners();
+            CheckAirContacts();
+            CheckWingPlay();
             Debug.Log("Footera gameplay checks passed.");
         }
     }
