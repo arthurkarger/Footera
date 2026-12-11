@@ -17,6 +17,7 @@ namespace Footera
         int score;
         float excitement, touchCooldown, footDistance, reactionCooldown;
         bool disposed;
+        readonly bool recordedCrowd;
 
         public StadiumAudio(Transform parent,MatchModel model)
         {
@@ -24,9 +25,17 @@ namespace Footera
             reactions=Source(parent,"Reações da torcida",false,115);
             effects=Source(parent,"Bola e campo",false,100);
             referee=Source(parent,"Árbitro",false,60);
-            crowd=MakeCrowd("Torcida · ambiente",14,331,false,false);
-            cheer=MakeCrowd("Torcida · gol",4.8f,901,true,false);
-            gasp=MakeCrowd("Torcida · oportunidade",2.0f,123,false,true);
+            var recording=Resources.Load<AudioClip>("Audio/StadiumCrowd");
+            recordedCrowd=recording!=null;
+            crowd=recordedCrowd?recording:MakeCrowd("Torcida · ambiente",14,331,false,false);
+            // The edited circular recording is the sole crowd source when present.
+            // Reactions change its energy rather than introduce synthetic voices.
+            if(!recordedCrowd)
+            {
+                cheer=MakeCrowd("Torcida · gol",4.8f,901,true,false);
+                gasp=MakeCrowd("Torcida · oportunidade",2.0f,123,false,true);
+            }
+            else { cheer=null;gasp=null; }
             whistle=MakeWhistle(false);
             fullTime=MakeWhistle(true);
             net=Impact("Rede",.29f,68,0.40f,318,0);
@@ -40,7 +49,7 @@ namespace Footera
                 shots[i]=Impact("Chute "+i,.20f,82+i*11,.43f,(uint)(155+i),0);
             }
             ambience.clip=crowd;
-            ambience.volume=.18f;
+            ambience.volume=recordedCrowd?.48f:.18f;
             ambience.Play();
             Reset(model);
         }
@@ -81,7 +90,7 @@ namespace Footera
         void React(AudioClip clip,float volume,float energy)
         {
             excitement=Mathf.Max(excitement,energy);
-            if(reactionCooldown>0)return;
+            if(recordedCrowd || clip==null || reactionCooldown>0)return;
             reactions.PlayOneShot(clip,volume);
             reactionCooldown=.8f;
         }
@@ -183,7 +192,7 @@ namespace Footera
         {
             float attack=Mathf.Clamp01((Math.Abs(m.Ball.X)-22)/28f);
             float danger=m.State==Phase.Playing?attack*(Math.Abs(m.Ball.Y)<19?1:.55f):0;
-            float target=.18f+danger*.15f+excitement*.20f;
+            float target=recordedCrowd?(.48f+danger*.20f+excitement*.24f):(.18f+danger*.15f+excitement*.20f);
             ambience.volume=Mathf.Lerp(ambience.volume,target,1-Mathf.Exp(-2.2f*dt));
         }
 
@@ -289,7 +298,10 @@ namespace Footera
             disposed=true;
             ambience.Stop();reactions.Stop();effects.Stop();referee.Stop();
             ambience.clip=null;
-            foreach(var clip in new[]{crowd,cheer,gasp,whistle,fullTime,net,post,bounce,step}) UnityEngine.Object.Destroy(clip);
+            if(!recordedCrowd) UnityEngine.Object.Destroy(crowd);
+            else Resources.UnloadAsset(crowd);
+            foreach(var clip in new[]{cheer,gasp,whistle,fullTime,net,post,bounce,step})
+                if(clip!=null) UnityEngine.Object.Destroy(clip);
             foreach(var list in new[]{taps,kicks,shots})foreach(var clip in list)UnityEngine.Object.Destroy(clip);
         }
     }

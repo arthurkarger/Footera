@@ -41,3 +41,6 @@ Torcida ambiente em loop com intensidade contextual, reações a gols e oportuni
 
 ## APKs atualizáveis no Android
 O pacote permanece `com.footera.game`. O workflow oficial no Evergrove-unityport gera um versionCode crescente por minuto UTC, assina o APK com uma chave persistente e verifica o certificado antes de disponibilizá-lo. Configure o secret de repositório `FOOTERA_SIGNING` com quatro linhas: alias, senha do keystore, senha da chave e keystore em Base64 (linha única). Guarde um backup privado e nunca substitua a chave entre releases. Se possuir a chave dos APKs anteriores, use-a; sem a mesma chave, o primeiro APK assinado com uma chave nova pode exigir reinstalação. Builds locais de debug não são destinadas a atualizar APKs de distribuição. O workflow Android direto neste repositório usa a mesma configuração quando o mesmo secret é cadastrado nele.
+
+### Torcida gravada
+Coloque `StadiumCrowd.ogg` em `Assets/Footera/Resources/Audio/`. O áudio usa uma mixagem circular com transições sobrepostas. Quando o arquivo está presente, todas as reações de torcida modulam o volume dessa faixa e os sons sintetizados de torcida são desativados. Os efeitos de campo permanecem. Sem o arquivo, o áudio anterior é usado como fallback.
