@@ -31,6 +31,7 @@ namespace Footera
 
         void Awake()
         {
+            if(Application.isMobilePlatform) Input.multiTouchEnabled=true;
             match=new MatchModel();
             material=new Material(kitShader) {name="Footera · campo e uniformes"};
             art=new PitchArt(material,transform);
@@ -73,17 +74,7 @@ namespace Footera
                 pending=new Commands();
                 Capture();
             }
-            pending.Contact=input.Contact;
-            pending.Charge|=input.Charge;
-            pending.Move=input.Move;
-            pending.Sprint=input.Sprint; pending.Protect=input.Protect; pending.Pressure=input.Pressure;
-            if(input.Pass || input.Through || input.Lob || input.Shoot)
-            {
-                pending.Pass=input.Pass; pending.Through=input.Through;
-                pending.Lob=input.Lob; pending.Shoot=input.Shoot;
-            }
-            if(input.Shoot || input.Lob) { pending.ShotPower=input.ShotPower; pending.LowShot=input.LowShot; pending.Finesse=input.Finesse; pending.Chip=input.Chip; }
-            pending.Tackle|=input.Tackle; pending.Switch|=input.Switch;
+            pending.Queue(input);
             accumulated+=Mathf.Min(Time.deltaTime,.1f);
             while(accumulated>=Tick)
             {

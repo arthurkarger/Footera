@@ -155,20 +155,31 @@ namespace Footera
                 float error=(1-balance)*Bound(BallVelocity.Y*.19f,-3,3);
                 var line=new Vector2(p.Attack*HalfLength,side*2.65f+error)-Ball;
                 float pace=(head?10:15)+power*(head?8:11)+.18f*speed+Vector2.Dot(p.Velocity,forward)*.3f;
+                if(shot && intent.SuperShot) pace+=balance*(head?2:5);
+                if(shot && intent.Finesse) { pace*=.88f; line.Y-=error*.4f; }
+                if(shot && intent.Chip) pace*=.7f;
                 pace*=.72f+.28f*balance;
                 float time=Bound(line.Length()/pace,.14f,1.35f);
                 float goalHeight=shot && intent.Low?.32f:.48f+power*.85f;
                 float lift=Bound((goalHeight-Height)/time+MatchTuning.Gravity*.5f*time,-6,7);
+                if(shot && intent.Chip) lift=Math.Max(lift,Math.Min(6,3.3f+power*2.6f));
                 ReleaseAerial(id,head?MotionKind.Header:MotionKind.Volley,Unit(line,forward)*pace,lift,true);
                 return true;
             }
             if((request && !shot && (head || relative<1.05f)) || (head && !request && id!=Selected))
             {
                 var direction=request?Unit(intent.Aim,forward):forward;
-                var run=AttackingKicks.Ground(this,id,direction);
+                bool driven=request && intent.Type==KickType.Driven;
+                bool through=request && (intent.Type==KickType.Through || intent.Type==KickType.ThroughLoft);
+                bool high=request && (intent.Type==KickType.HighPass || intent.Type==KickType.ThroughLoft ||
+                    intent.Type==KickType.Cross || intent.Type==KickType.Loft);
+                float charge=request?intent.Power:0;
+                var run=through?AttackingKicks.Through(this,id,direction,-1,charge,high):
+                    AttackingKicks.Ground(this,id,direction,-1,charge,driven);
                 float distance=Vector2.Distance(run.Point,Ball);
-                float duration=Bound(distance/(10+balance*6),.31f,1.25f);
-                if(distance<=duration*17)
+                float pace=10+balance*6+charge*2+(driven?3:0);
+                float duration=Bound(distance/pace,high?1.05f:.31f,1.25f);
+                if(distance<=duration*(driven?21:17))
                 {
                     Deliver(id,run.Player,run.Point,duration,BallRadius,0,false,head?MotionKind.Header:MotionKind.FirstPass);
                     return true;

@@ -7,6 +7,8 @@ namespace Footera
         public const float Acceleration = 28, Braking = 49, Turning = 56;
         public const float RollDrag = 4.6f, AirDrag = .65f, Gravity = 9.81f;
         public const float GroundSpeed = 21, DrivenGroundSpeed = 30, LoftSpeed = 23;
+        public const float DrivenBoost=5.8f, PowerShotBoost=6, PowerShotSpread=1.55f;
+        public const float PassChargeMin=.22f, PassChargeRate=.95f;
         public const float Buffer = .42f, TacticalInterval = .13f;
         public const float PassPreparation=.045f, ManualArrivalOffset=.82f, LaneOffset=1.05f;
         public const float ThroughArrivalMin=10.5f, ThroughArrivalMax=16;

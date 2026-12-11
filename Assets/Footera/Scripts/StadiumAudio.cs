@@ -178,11 +178,15 @@ namespace Footera
                         break;
                     case MotionKind.Header:
                     case MotionKind.Pass:
+                    case MotionKind.DrivenPass:
+                    case MotionKind.LoftThrough:
+                    case MotionKind.LowCross:
                     case MotionKind.FirstPass:
                     case MotionKind.Through:
                     case MotionKind.Loft:
                     case MotionKind.Cross:
                         Effect(RecordedOr(recordedPass,Pick(kicks)),.52f,pan);break;
+                    case MotionKind.PowerShot:
                     case MotionKind.Drive:
                     case MotionKind.Inside:
                     case MotionKind.Low:

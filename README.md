@@ -10,15 +10,16 @@ Abra a raiz do projeto pelo Unity Hub, aguarde a importação e abra **Assets/Fo
 | --- | --- | --- |
 | Mover ou indicar a direção do passe | WASD ou setas | Analógico esquerdo |
 | Caminhar | Alt + movimento | Incline parcialmente o analógico |
-| Passar | Espaço | Passe |
-| Enfiada / lançamento | E / R | Enfiada / segure Correr e toque em Enfiada |
-| Cruzar pela ponta | R alto, L + R rasteiro | Segure Correr e toque em Enfiada para cruzar por cima, ou segure Proteger e toque em Enfiada para cruzar rasteiro |
-| Escanteio | Mire, carregue J e solte. Ctrl + J para mais altura, I rasteiro ou Espaço curto | Mire, carregue Cruzar e solte. Arraste para cima para mais altura, toque em Rasteiro ou Curto |
+| Passe normal ou forte | Espaço para o normal | Toque em Passe ou arraste para a direita para o forte |
+| Passe alto | R fora da ponta | Arraste Passe para cima |
+| Enfiada rasteira ou aérea | E para rasteira | Toque em Enfiada ou arraste para cima para lançar na corrida |
+| Cruzar | R alto, L + R rasteiro na ponta | Arraste Passe para a esquerda para cruzar alto ou para baixo na ponta para cruzar rasteiro |
+| Escanteio | Mire, carregue J e solte. Ctrl + J para mais altura, I rasteiro ou Espaço curto | Carregue Cruzar e solte. Arraste para cima para mais altura ou para baixo para cruzar rasteiro. Toque em Curto para passe curto |
 | Cabeceio ou voleio | Solte J antes do contato. Espaço para desviar a um companheiro | Solte Chute antes do contato. Passe para desviar a um companheiro |
-| Chute forte | Segure e solte J | Segure e solte Chute |
+| Chute normal ou superchute | J para o normal | Toque em Chute ou arraste para a direita para o superchute |
 | Rasteira | Segure e solte I | Deslize para baixo ao soltar Chute |
-| Colocada | Segure L ao soltar J | Solte Chute acima do botão |
-| Cobertura | Segure Ctrl ao soltar J | Arraste Chute bem para cima (além de um botão) |
+| Colocada | Segure L ao soltar J | Arraste Chute para a esquerda |
+| Cobertura | Segure Ctrl ao soltar J | Arraste Chute para cima |
 | Sprint / proteger | Shift / L | Correr / Proteger |
 | Conter e acompanhar | Segure L na defesa | Segure Pressão e ajuste a direção |
 | Desarmar em pé | K | Desarme |
@@ -30,6 +31,8 @@ Abra a raiz do projeto pelo Unity Hub, aguarde a importação e abra **Assets/Fo
 | Defender pênalti | Segure A ou D durante a corrida | Segure o analógico para o lado do mergulho até a batida |
 | Trocar de marcador | Tab | Trocar |
 | Jogar novamente após o apito final | Enter | Jogar novamente |
+
+No celular, use o analógico para mirar enquanto mantém o botão pressionado para carregar a força. Arraste a partir do ponto em que encostou, confira a ação acima dos botões e solte para executar. Pequenos movimentos contam como toque. Volte ao ponto inicial antes de soltar para retornar à ação normal. Fora da ponta, arrastar Passe para baixo mantém o passe normal. O superchute ganha velocidade e exige mais precisão.
 
 Aponte antes de passar para escolher um companheiro naquela direção. O controle troca para o destinatário. Durante a recepção, aponte e toque em passe ou chute para jogar de primeira. Para tabelar, aponte de volta para quem fez o passe. A direção lateral no chute ajusta a mira dentro da baliza. A bola livre pode ser dominada ou interceptada pelos dois times. Na ponta, cruze antes de chegar à área para adiantar a bola na corrida do atacante. No escanteio, uma carga maior favorece o segundo poste. O salto é automático e depende do alcance e do tempo de chegada. Laterais e tiros de meta usam reposição simplificada com a bola no pé.
 
@@ -53,7 +56,7 @@ Os dois times usam o mesmo planejamento. Um jogador pressiona a bola e outro cob
 
 Na defesa, o analógico mantém o controle do jogador próximo à jogada. Se você soltar os comandos, ele volta a participar da marcação. Os companheiros podem iniciar um desarme mesmo enquanto você controla outro atleta. No ataque, procure as duas opções de apoio e observe a corrida de quem acabou de passar.
 
-No Editor, **Footera > Run gameplay checks** testa lances isolados, incluindo marcação, transições, tabelas, saídas e rebotes. **Footera > Run full match checks** simula seis partidas com entradas de teste e registra as tentativas de desarme dos companheiros, as interceptações da equipe e os chutes adversários. Esses comandos não medem a taxa de quadros do aparelho.
+No Editor, **Footera > Run gameplay checks** testa gestos, multitoque, trajetórias e lances isolados, incluindo marcação, transições, tabelas, saídas e rebotes. **Footera > Run full match checks** simula seis partidas com entradas de teste e registra as tentativas de desarme dos companheiros, as interceptações da equipe e os chutes adversários. Esses comandos não medem a taxa de quadros do aparelho.
 
 ## Áudio do estádio
 Torcida ambiente em loop com intensidade contextual, reações a gols e oportunidades, passes, chutes, domínios, passos, quique, trave, rede e apitos. Os efeitos são sintetizados localmente uma vez no início da partida, sem downloads ou dependências adicionais. São provisórios e podem ser trocados por gravações originais/licenciadas. O áudio observa eventos da simulação sem alterar a jogabilidade.

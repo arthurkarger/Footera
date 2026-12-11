@@ -11,6 +11,28 @@ namespace Footera
         public bool Charge;
         public bool Pass, Through, Shoot, Tackle, Switch, Sprint, Protect, LowShot, Finesse, Lob, Chip, Pressure;
         public float ShotPower;
+        public bool SuperShot;
+        public KickType Delivery;
+        public KickType Requested => Shoot?KickType.Shot:Delivery!=KickType.None?Delivery:
+            Lob?KickType.Loft:Through?KickType.Through:Pass?KickType.Pass:KickType.None;
+
+        // An input frame may arrive between fixed ticks. Keep the release and all its modifiers together.
+        public void Queue(Commands input)
+        {
+            Contact=input.Contact;
+            Charge|=input.Charge;
+            Sprint=input.Sprint;
+            Protect=input.Protect;
+            Pressure=input.Pressure;
+            Tackle|=input.Tackle;
+            Switch|=input.Switch;
+            if(Requested==KickType.None || input.Requested!=KickType.None) Move=input.Move;
+            if(input.Requested==KickType.None) return;
+            Delivery=input.Delivery;
+            Pass=input.Pass; Through=input.Through; Lob=input.Lob; Shoot=input.Shoot;
+            ShotPower=input.ShotPower; LowShot=input.LowShot; Finesse=input.Finesse;
+            Chip=input.Chip; SuperShot=input.SuperShot;
+        }
     }
 
     public sealed class Footballer
@@ -548,14 +570,23 @@ namespace Footera
         {
             var kick=intent;
             intent=default;
-            if(!firstTime && OnWing && kick.Type==KickType.Loft &&
-                Cross(player,kick.Aim,kick.Power,kick.Low,high:kick.Chip)) return;
             if(kick.Type==KickType.Shot)
             {
-                Shoot(player,kick.Aim,kick.Power,kick.Low,kick.Finesse,kick.Chip);
+                Shoot(player,kick.Aim,kick.Power,kick.Low,kick.Finesse,kick.Chip,kick.SuperShot);
                 if(firstTime) Players[player].Motion.Mark(impactHeight>.50f?MotionKind.Volley:MotionKind.FirstShot,Ball,impactHeight);
             }
-            else Pass(player,kick.Aim,kick.Type==KickType.Through,kick.Type==KickType.Loft);
+            else
+            {
+                bool low=kick.Type==KickType.LowCross;
+                bool manualCross=kick.Type==KickType.Cross || low && CanCrossLow;
+                bool autoCross=kick.Type==KickType.Loft && OnWing;
+                if((manualCross || autoCross) && Cross(player,kick.Aim,kick.Power,low || kick.Low,
+                    high:kick.Type==KickType.Cross || kick.Chip,explicitCross:manualCross)) return;
+                bool through=kick.Type==KickType.Through || kick.Type==KickType.ThroughLoft;
+                bool loft=kick.Type==KickType.Loft || kick.Type==KickType.HighPass ||
+                    kick.Type==KickType.Cross || kick.Type==KickType.ThroughLoft;
+                ReleasePass(player,kick.Aim,through,loft,-1,kick.Power,kick.Type);
+            }
             if(firstTime) Height=impactHeight;
         }
 
@@ -854,39 +885,44 @@ namespace Footera
         public void Pass(int id, Vector2 aim, bool through = false, bool loft = false)
             => ReleasePass(id,aim,through,loft,-1);
 
-        internal void ReleasePass(int id,Vector2 aim,bool through,bool loft,int chosen)
+        internal void ReleasePass(int id,Vector2 aim,bool through,bool loft,int chosen,
+            float charge=0,KickType style=KickType.None)
         {
             if (Owner != id || CornerReady || TakingKick) return;
             ResetDelivery();
             var p = Players[id];
-            if(loft && chosen<0 && OnWing && Cross(id,aim,.58f,false)) return;
+            if(style==KickType.None && loft && chosen<0 && OnWing && Cross(id,aim,.58f,false)) return;
             int target;
-            if (through && !loft)
+            if (through && (!loft || style==KickType.ThroughLoft))
             {
-                var run = AttackingKicks.Through(this,id,aim,chosen);
+                var run = AttackingKicks.Through(this,id,aim,chosen,charge,loft);
                 target = run.Player;
                 passPoint = run.Point;
                 passDuration = run.Seconds;
             }
             else if(!loft)
             {
-                var ground=AttackingKicks.Ground(this,id,aim,chosen);
+                var ground=AttackingKicks.Ground(this,id,aim,chosen,charge,style==KickType.Driven);
                 target=ground.Player; passPoint=ground.Point; passDuration=ground.Seconds;
             }
             else
             {
-                target=chosen>=0?chosen:brain.LoftReceiver(this,id,aim,through);
+                target=chosen>=0?chosen:brain.LoftReceiver(this,id,aim,through,charge);
                 var mate=Players[target];
-                float travel=Bound(Vector2.Distance(Ball,mate.Position)/MatchTuning.LoftSpeed,.15f,3.4f);
-                var lead=mate.Velocity*travel*(through?.85f:.52f)+new Vector2(p.Attack*travel*3.2f,0);
+                float pace=charge>0?15+charge*9:MatchTuning.LoftSpeed;
+                float travel=Bound(Vector2.Distance(Ball,mate.Position)/pace,.15f,3.4f);
+                var lead=style==KickType.HighPass?mate.Velocity*travel*.78f:
+                    mate.Velocity*travel*(through?.85f:.52f)+new Vector2(p.Attack*travel*3.2f,0);
                 passPoint=ClampField(mate.Position+Limit(lead,travel*6),.85f);
-                passDuration=Math.Max(.15f,Vector2.Distance(Ball,passPoint)/MatchTuning.LoftSpeed);
+                passDuration=Math.Max(charge>0?1.19f-.24f*charge:.15f,Vector2.Distance(Ball,passPoint)/pace);
             }
             float distance = Vector2.Distance(Ball,passPoint);
             passElapsed = FlightTime = 0;
             p.Facing = Unit(passPoint-Ball,p.Facing);
             p.ContactDirection = p.Facing;
-            var passMotion=loft ? (Math.Abs(p.Position.Y)>17 && Math.Abs(passPoint.Y)<14 ? MotionKind.Cross : MotionKind.Loft)
+            var passMotion=style==KickType.Driven?MotionKind.DrivenPass:
+                style==KickType.ThroughLoft?MotionKind.LoftThrough:
+                style==KickType.HighPass?MotionKind.Loft:loft ? (Math.Abs(p.Position.Y)>17 && Math.Abs(passPoint.Y)<14 ? MotionKind.Cross : MotionKind.Loft)
                 : through ? MotionKind.Through : p.ReceivePose>.09f ? MotionKind.FirstPass : MotionKind.Pass;
             p.Motion.Mark(passMotion,Ball,Height);
             p.KickPose = .28f;
@@ -907,7 +943,7 @@ namespace Footera
             brain.Reset();
         }
 
-        public void Shoot(int id, Vector2 aim, float power = .65f, bool low = false, bool finesse = false, bool chip = false)
+        public void Shoot(int id, Vector2 aim, float power = .65f, bool low = false, bool finesse = false, bool chip = false,bool superShot=false)
         {
             if (Owner != id || CornerReady || TakingKick) return;
             ResetDelivery();
@@ -915,12 +951,20 @@ namespace Footera
             power = Bound(power <= 0 ? .35f : power, .15f, 1);
             strikeSeed = unchecked(strikeSeed * 1664525u + 1013904223u);
             float variation = (strikeSeed >> 8) / 8388607.5f - 1;
-            var strike = AttackingKicks.Finish(this,id,aim,power,low,finesse,chip,variation);
+            var strike = AttackingKicks.Finish(this,id,aim,power,low,finesse,chip,variation,superShot);
             BallVelocity = strike.Velocity;
             verticalSpeed = strike.Lift;
+            if(finesse && !low && !chip)
+            {
+                // Start outside the selected line, then bend back towards the assisted target.
+                float flight=Bound(Math.Abs(HalfLength*p.Attack-Ball.X)/Math.Max(.1f,Math.Abs(BallVelocity.X)),.08f,1.55f);
+                float side=Math.Abs(aim.Y)>.12f?Math.Sign(aim.Y):Ball.Y>0?-1:1;
+                bend=new Vector2(0,side*(4.2f+power*2.1f));
+                BallVelocity-=bend*(.5f*flight);
+            }
             p.Facing = Unit(BallVelocity,p.Facing);
             p.ContactDirection = p.Facing;
-            p.Motion.Mark(chip?MotionKind.Chip:low?MotionKind.Low:finesse?MotionKind.Inside:MotionKind.Drive,Ball,Height);
+            p.Motion.Mark(superShot?MotionKind.PowerShot:chip?MotionKind.Chip:low?MotionKind.Low:finesse?MotionKind.Inside:MotionKind.Drive,Ball,Height);
             p.KickPose = .28f;
             brain.Reset();
             FlightTime = 0;

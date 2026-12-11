@@ -65,6 +65,8 @@ namespace Footera
             if(k==MotionKind.Miss) return 1.05f;
             if(k==MotionKind.Slide || k==MotionKind.Dive) return .66f;
             if(k==MotionKind.Punch || k==MotionKind.Parry || k==MotionKind.Catch) return .48f;
+            if(k==MotionKind.PowerShot) return .5f;
+            if(k==MotionKind.DrivenPass) return .29f;
             if(k==MotionKind.Touch) return .14f;
             return Strike(k)?.44f:.32f;
         }
@@ -192,8 +194,10 @@ namespace Footera
                     chest.localRotation*=Quaternion.Euler((-19+29*Mathf.Clamp01(t*3))*fade,flank*9*fade,0);
                 if(action==MotionKind.Thigh)
                     chest.localRotation*=Quaternion.Euler(-10*fade,flank*14*fade,0);
-                if(action==MotionKind.Cross || action==MotionKind.Inside)
+                if(action==MotionKind.Cross || action==MotionKind.LowCross || action==MotionKind.Inside)
                     hips.localRotation*=Quaternion.Euler(0,flank*22*fade,flank*8*fade);
+                if(action==MotionKind.PowerShot || action==MotionKind.DrivenPass)
+                    hips.localRotation*=Quaternion.Euler(9*fade,flank*17*fade,0);
                 if(action==MotionKind.Volley) hips.localRotation*=Quaternion.Euler(-15*fade,0,flank*24*fade);
                 if(action==MotionKind.Receive || action==MotionKind.Intercept)
                     chest.localRotation*=Quaternion.Euler(9*fade,flank*16*fade,0);
@@ -311,7 +315,9 @@ namespace Footera
                     float follow=Mathf.Sin(Mathf.Min(1,t*2)*Mathf.PI*.5f);
                     if(Kick(action))
                     {
-                        float height=action==MotionKind.Low?.09f:action==MotionKind.Chip?.37f:
+                        float height=action==MotionKind.Low || action==MotionKind.LowCross?.09f:
+                            action==MotionKind.DrivenPass?.14f:action==MotionKind.PowerShot?.60f:
+                            action==MotionKind.LoftThrough?.43f:action==MotionKind.Chip?.37f:
                             action==MotionKind.Cross || action==MotionKind.Loft?.34f:Strike(action)?.49f:.20f;
                         impact+=(Root.position-impactOrigin)*follow;
                         impact+=(toward*.27f+Vector3.up*height)*follow;
@@ -323,7 +329,7 @@ namespace Footera
             }
             Solve(bones[hip],bones[hip+1],bones[hip+2],target,Root.forward+Root.right*(f==0?-.13f:.13f));
             float open=(action==MotionKind.Inside || action==MotionKind.Pass || action==MotionKind.FirstPass)?38:
-                action==MotionKind.Cross?25:action==MotionKind.Through?12:0;
+                action==MotionKind.Cross || action==MotionKind.LowCross?25:action==MotionKind.Through?12:0;
             bones[hip+2].rotation=Root.rotation*Quaternion.Euler(-8*Mathf.Sin(cycle*Mathf.PI*2)*Mathf.Clamp01(speed/4),
                 f==activeFoot?flank*open*fade:0,0);
         }

@@ -7,8 +7,17 @@ namespace Footera
     {
         public bool CornerReady { get; private set; }
         public bool Crossing { get; private set; }
-        public bool OnWing => Owner>=0 && Players[Owner].Slot!=0 &&
-            Ball.X*Players[Owner].Attack>18 && Math.Abs(Ball.Y)>16;
+        public bool OnWing => Owner>=0 && CanCrossLow;
+        public bool CanCrossLow
+        {
+            get
+            {
+                int id=Owner>=0?Owner:intendedReceiver;
+                if(id<0 || Players[id].Slot==0) return false;
+                var point=Owner>=0?Ball:passPoint;
+                return point.X*Players[id].Attack>18 && Math.Abs(point.Y)>16;
+            }
+        }
         float cornerTime;
         int shortOption;
         Vector2 bend;
@@ -146,7 +155,7 @@ namespace Footera
             return true;
         }
 
-        internal bool Cross(int id,Vector2 aim,float power,bool low,bool corner=false,bool high=false,int chosen=-1)
+        internal bool Cross(int id,Vector2 aim,float power,bool low,bool corner=false,bool high=false,int chosen=-1,bool explicitCross=false)
         {
             if(Owner!=id) return false;
             var p=Players[id];
@@ -175,12 +184,27 @@ namespace Footera
                 if(score<=best) continue;
                 best=score;target=i;point=meet;
             }
+            // An early high cross can target the entering runner before anyone reaches the box.
+            if(target<0 && explicitCross && high)
+            {
+                target=brain.LoftReceiver(this,id,aim,true,force);
+                if(target==id) return false;
+                var runner=Players[target];
+                float travel=Bound(Vector2.Distance(Ball,runner.Position)/20,.55f,2);
+                point=ClampField(runner.Position+Limit(runner.Velocity*travel*.62f+
+                    new Vector2(sign*3,-side*2),travel*6),1);
+            }
             if(target<0) return false;
             float distance=Vector2.Distance(Ball,point);
             float seconds=low?distance/(20+force*6):
                 Bound(distance/(16+force*7)+(high?.37f:.09f),.93f,2.25f);
+            if(explicitCross && high)
+            {
+                seconds=Math.Max(seconds,Math.Max(1.35f-.28f*force,distance/(21+force*7)));
+                if(side==0) side=aim.Y>0?-1:1;
+            }
             float arrival=low?0:high?2.12f:1.84f+.24f*force;
-            Deliver(id,target,point,seconds,arrival,low?0:side*sign*(corner?3.6f:2.3f),true,MotionKind.Cross);
+            Deliver(id,target,point,seconds,arrival,low?0:side*sign*(corner?3.6f:2.3f),true,low && explicitCross?MotionKind.LowCross:MotionKind.Cross);
             return true;
         }
 
@@ -197,7 +221,7 @@ namespace Footera
             BallVelocity=line/t+(axis*drag-bend)*(.5f*t);
             verticalSpeed=air?(Math.Max(BallRadius,arrival)-Height)/t+MatchTuning.Gravity*.5f*t:0;
             p.ContactDirection=Unit(BallVelocity,p.Facing);
-            if(motion==MotionKind.Cross || motion==MotionKind.Pass)
+            if(motion==MotionKind.Cross || motion==MotionKind.LowCross || motion==MotionKind.Pass)
             {
                 p.Facing=p.ContactDirection;
                 p.KickPose=.28f;

@@ -5,8 +5,8 @@ namespace Footera
     public enum Joint { Hips, Chest, Head, LeftThigh, LeftShin, LeftBoot, RightThigh, RightShin, RightBoot,
         LeftArm, LeftForearm, LeftHand, RightArm, RightForearm, RightHand }
 
-    public enum MotionKind { None, Touch, Receive, Intercept, Pass, FirstPass, Through, Loft, Cross,
-        Drive, Inside, Low, Chip, Volley, FirstShot, Tackle, Slide, Bump, Block, Dive, Catch, Parry,
+    public enum MotionKind { None, Touch, Receive, Intercept, Pass, FirstPass, DrivenPass, Through, Loft, LoftThrough, Cross, LowCross,
+        Drive, PowerShot, Inside, Low, Chip, Volley, FirstShot, Tackle, Slide, Bump, Block, Dive, Catch, Parry,
         Celebrate, Miss, Header, HeadControl, Chest, Thigh, Punch, Fall, Card, Advantage }
 
     // Presentation snapshot. One per player; the fixed-step model never reads it to resolve play.

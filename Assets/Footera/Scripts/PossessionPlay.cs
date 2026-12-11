@@ -6,7 +6,7 @@ namespace Footera
 {
     public sealed partial class TeamBrain
     {
-        public int LoftReceiver(MatchModel m,int id,Vector2 aim,bool through)
+        public int LoftReceiver(MatchModel m,int id,Vector2 aim,bool through,float charge=0)
         {
             var p = m.Players[id];
             bool directed = aim.LengthSquared() > .05f;
@@ -22,7 +22,7 @@ namespace Footera
                 float range = delta.Length();
                 var unit = MatchModel.Unit(delta, aim);
                 float dot = Vector2.Dot(aim, unit);
-                const float ideal = 31;
+                float ideal=charge>0?13+charge*28:31;
                 float score = dot * (directed ? 42 : 16) - Math.Abs(range - ideal) * (through ? .34f : .72f);
                 if (directed && dot < .2f) score -= 25;
                 if (range < 2) score -= 14;

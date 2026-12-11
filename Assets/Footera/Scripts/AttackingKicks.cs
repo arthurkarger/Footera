@@ -14,12 +14,12 @@ namespace Footera
             public float Seconds;
         }
 
-        public static Run Ground(MatchModel m,int passer,Vector2 stick,int chosen=-1)
+        public static Run Ground(MatchModel m,int passer,Vector2 stick,int chosen=-1,float charge=0,bool driven=false)
         {
             var p=m.Players[passer];
             float force=Bound(stick.Length(),0,1);
             var aim=Unit(stick,p.Facing);
-            float ideal=7+force*9;
+            float ideal=charge>0?5+charge*21:7+force*9;
             bool directed=force>.18f;
             float best=float.NegativeInfinity;
             Run plan=default;
@@ -31,6 +31,8 @@ namespace Footera
                 float range=Vector2.Distance(m.Ball,mate.Position);
                 float pace=Bound(MatchTuning.GroundSpeed+range*.20f+force*2,
                     MatchTuning.GroundSpeed,MatchTuning.DrivenGroundSpeed);
+                if(charge>0) pace+=6*(charge-.53f);
+                if(driven) pace+=MatchTuning.DrivenBoost;
                 float travel=Math.Max(.10f,range/pace);
                 var centre=mate.Position+Limit(mate.Velocity*travel*.82f,travel*7);
                 var axis=Unit(centre-m.Ball,aim);
@@ -64,10 +66,12 @@ namespace Footera
             return plan;
         }
 
-        static float Travel(float range)
+        static float Travel(float range,float charge,bool loft)
         {
+            if(loft) return Math.Max(1.30f-.23f*charge,range/(15+charge*10));
             // Solve s = arrivalSpeed * t + drag * t²/2 backwards from the meeting point.
             float arrivalSpeed = Bound(9 + range*.18f, MatchTuning.ThroughArrivalMin, MatchTuning.ThroughArrivalMax);
+            if(charge>0) arrivalSpeed+=4*(charge-.48f);
             return Math.Max(.22f, 2*range/(arrivalSpeed +
                 (float)Math.Sqrt(arrivalSpeed*arrivalSpeed + 2*MatchTuning.RollDrag*range)));
         }
@@ -82,7 +86,7 @@ namespace Footera
                 velocityGain*(seconds-.5f*accelerating),1.1f);
         }
 
-        public static Run Through(MatchModel m,int passer,Vector2 aim,int chosen=-1)
+        public static Run Through(MatchModel m,int passer,Vector2 aim,int chosen=-1,float charge=0,bool loft=false)
         {
             var p=m.Players[passer];
             var forward=new Vector2(p.Attack,0);
@@ -98,33 +102,36 @@ namespace Footera
                 for(int lane=-1;lane<=1;lane++)
                 {
                     var heading=Unit(natural+new Vector2(-natural.Y,natural.X)*(.92f*lane),forward);
-                    float seconds=Travel(Vector2.Distance(m.Ball,runner.Position));
+                    float seconds=Travel(Vector2.Distance(m.Ball,runner.Position),charge,loft);
                     Vector2 point=runner.Position;
                     // Iterate receiver motion and ball arrival to a common time.
                     for(int j=0;j<5;j++)
                     {
                         point=Reach(runner,heading,Math.Min(seconds,2.25f));
-                        seconds=Travel(Vector2.Distance(m.Ball,point));
+                        seconds=Travel(Vector2.Distance(m.Ball,point),charge,loft);
                     }
                     var line=point-m.Ball;
                     float distance=line.Length();
                     var axis=Unit(line,forward);
                     float safety=5;
+                    float drag=loft?MatchTuning.AirDrag:MatchTuning.RollDrag;
+                    float speed=distance/seconds+.5f*drag*seconds;
                     for(int j=(1-p.Team)*11;j<(2-p.Team)*11;j++)
                     {
                         if(m.Players[j].SentOff) continue;
                         var d=m.Players[j];
                         float along=Bound(Vector2.Dot(d.Position-m.Ball,axis),0,distance);
-                        float speed=distance/seconds+.5f*MatchTuning.RollDrag*seconds;
-                        float t=2*along/(speed+(float)Math.Sqrt(Math.Max(.01f,speed*speed-2*MatchTuning.RollDrag*along)));
+                        float t=2*along/(speed+(float)Math.Sqrt(Math.Max(.01f,speed*speed-2*drag*along)));
+                        if(loft && .5f*MatchTuning.Gravity*t*(seconds-t)+BallRadius>2.25f) continue;
                         var predicted=d.Position+Limit(d.Velocity*Math.Min(.55f,t),3.5f);
                         float station=Bound(Vector2.Dot(predicted-m.Ball,axis),0,distance);
                         float clearance=Vector2.Distance(predicted,m.Ball+axis*station);
                         safety=Math.Min(safety,clearance-.75f-Math.Min(2.4f,Math.Max(0,t-.22f)*2.6f));
                     }
                     float gain=Vector2.Dot(point-runner.Position,forward);
+                    float ideal=charge>0?(loft?17:10)+charge*20:20;
                     float score=19*Vector2.Dot(aim,axis)+4*safety+.36f*gain+
-                        .32f*Vector2.Dot(runner.Velocity,heading)-.30f*Math.Abs(distance-20)
+                        .32f*Vector2.Dot(runner.Velocity,heading)-.30f*Math.Abs(distance-ideal)
                         - Math.Abs(lane)*1.2f - Math.Max(0,-line.X*p.Attack)*.8f;
                     if(score<=best) continue;
                     best=score; plan=new Run{Player=i,Point=point,Seconds=seconds};
@@ -140,7 +147,7 @@ namespace Footera
         }
 
         public static Strike Finish(MatchModel m,int shooter,Vector2 aim,float power,
-            bool low,bool finesse,bool chip,float variation)
+            bool low,bool finesse,bool chip,float variation,bool superShot=false)
         {
             var p=m.Players[shooter];
             float goalX=HalfLength*p.Attack;
@@ -150,6 +157,7 @@ namespace Footera
             float angle=depth/Math.Max(1,range);
             float chance=Bound((18-range)/12,0,1)*angle;
             float speed=(low?19:finesse?18:22)+power*(low?13:finesse?10:17)+chance*1.8f;
+            if(superShot) speed+=MatchTuning.PowerShotBoost*(.72f+.28f*power);
             var keeper=m.Players[(1-p.Team)*11];
             float pressure=Vector2.Distance(p.Position,m.Players[m.Nearest(1-p.Team,p.Position)].Position);
             float preferred=Bound(aim.Y*3.2f,-3.2f,3.2f);
@@ -165,7 +173,7 @@ namespace Footera
                 float flight=Math.Max(.08f,length/speed);
                 if(chip) flight=Bound(.84f+length*.028f,.85f,1.75f);
                 float pace=chip?Math.Min(length/flight+.5f*MatchTuning.AirDrag*flight,13+power*10):speed;
-                float goalHeight=low?BallRadius:finesse?1.05f+.65f*power:.43f+power*.90f;
+                float goalHeight=low?BallRadius:finesse?1.05f+.65f*power:superShot?.56f+power*1.16f:.43f+power*.90f;
                 float up=low?0:chip?MatchTuning.Gravity*flight*.5f+power*.9f:
                     Math.Min(7.2f,(goalHeight-BallRadius)/flight+.5f*MatchTuning.Gravity*flight);
                 float obstruction=0;
@@ -197,6 +205,7 @@ namespace Footera
             float excess=Math.Max(0,range-16);
             float error=.20f+excess*excess*.0065f+(1-angle)*.9f+
                 Math.Max(0,2-pressure)*.54f+Math.Max(0,p.Velocity.Length()-5)*.14f;
+            if(superShot) error=error*MatchTuning.PowerShotSpread+.24f*power;
             target.Y+=variation*error*(1-.25f*chance)*(finesse?.67f:1)*(.74f+.47f*power);
             return new Strike{Velocity=Unit(target-m.Ball,p.Facing)*launch,Lift=lift};
         }
