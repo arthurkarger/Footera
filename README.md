@@ -44,3 +44,5 @@ O pacote permanece `com.footera.game`. O workflow oficial no Evergrove-unityport
 
 ### Torcida gravada
 Coloque `StadiumCrowd.ogg` em `Assets/Footera/Resources/Audio/`. O áudio usa uma mixagem circular com transições sobrepostas. Quando o arquivo está presente, todas as reações de torcida modulam o volume dessa faixa e os sons sintetizados de torcida são desativados. Os efeitos de campo permanecem. Sem o arquivo, o áudio anterior é usado como fallback.
+
+A faixa de torcida usa loop nativo contínuo durante toda a partida (inclusive reposições, gols e reinícios), com prioridade de voz elevada. A duração da gravação não limita a duração da partida; a reprodução não é reiniciada em cada gol.

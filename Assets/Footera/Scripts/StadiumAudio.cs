@@ -17,11 +17,14 @@ namespace Footera
         int score;
         float excitement, touchCooldown, footDistance, reactionCooldown;
         bool disposed;
+        float crowdCheck;
+        int crowdSample;
         readonly bool recordedCrowd;
 
         public StadiumAudio(Transform parent,MatchModel model)
         {
-            ambience=Source(parent,"Torcida ambiente",true,200);
+            // Keep the stadium bed audible even when many short effects compete for voices.
+            ambience=Source(parent,"Torcida ambiente",true,32);
             reactions=Source(parent,"Reações da torcida",false,115);
             effects=Source(parent,"Bola e campo",false,100);
             referee=Source(parent,"Árbitro",false,60);
@@ -49,6 +52,7 @@ namespace Footera
                 shots[i]=Impact("Chute "+i,.20f,82+i*11,.43f,(uint)(155+i),0);
             }
             ambience.clip=crowd;
+            ambience.loop=true;
             ambience.volume=recordedCrowd?.48f:.18f;
             ambience.Play();
             Reset(model);
@@ -76,6 +80,7 @@ namespace Footera
             for(int i=0;i<22;i++)motion[i]=m.Players[i].Motion.Sequence;
             excitement=touchCooldown=footDistance=reactionCooldown=0;
             reactions.Stop();effects.Stop();referee.Stop();
+            // Do not reset or stop the crowd when restarting a match.
         }
 
         void Effect(AudioClip clip,float volume,float pan=0)
@@ -190,6 +195,23 @@ namespace Footera
 
         public void UpdateMix(MatchModel m,float dt)
         {
+            // Native looping plays the circular mix without timing it against match time.
+            // Recover from a stopped audio source after mobile audio interruptions.
+            crowdCheck+=dt;
+            if(crowdCheck>=.5f)
+            {
+                crowdCheck=0;
+                if(Application.isFocused && !AudioListener.pause)
+                {
+                    if(ambience.isPlaying) crowdSample=ambience.timeSamples;
+                    else if(crowd.loadState==AudioDataLoadState.Loaded)
+                    {
+                        ambience.loop=true;
+                        ambience.timeSamples=Mathf.Clamp(crowdSample,0,crowd.samples-1);
+                        ambience.Play();
+                    }
+                }
+            }
             float attack=Mathf.Clamp01((Math.Abs(m.Ball.X)-22)/28f);
             float danger=m.State==Phase.Playing?attack*(Math.Abs(m.Ball.Y)<19?1:.55f):0;
             float target=recordedCrowd?(.48f+danger*.20f+excitement*.24f):(.18f+danger*.15f+excitement*.20f);
