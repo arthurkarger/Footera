@@ -76,9 +76,18 @@ namespace Footera
             while(accumulated>=Tick)
             {
                 Capture();
-                match.Step(Tick,pending);
+                match.Step(Tick,previousState==Phase.Playing?pending:new Commands());
                 audio.Observe(match,Tick);
-                if(previousState!=match.State && match.State==Phase.Restart) Capture();
+                if(previousState!=match.State && match.State==Phase.Restart)
+                {
+                    if(previousState==Phase.Celebrating)
+                    {
+                        focus=World(match.Ball);
+                        followSpeed=Vector3.zero;
+                        broadcast.fieldOfView=37;
+                    }
+                    Capture();
+                }
                 pending=new Commands {Move=input.Move,Sprint=input.Sprint,Protect=input.Protect,Pressure=input.Pressure};
                 accumulated-=Tick;
             }
@@ -108,15 +117,23 @@ namespace Footera
                 ball.Rotate(Vector3.Cross(Vector3.up,delta.normalized),delta.magnitude/MatchModel.BallRadius*Mathf.Rad2Deg,Space.World);
             ball.position=ballTarget;
             shadow.position=new Vector3(ballTarget.x,0,ballTarget.z);
+            bool celebrating=match.State==Phase.Celebrating;
+            marker.gameObject.SetActive(!celebrating);
             marker.position=players[match.Selected].Root.position;
             var target=World(match.Ball)*.80f+players[match.Selected].Root.position*.20f;
             target+=World(MatchModel.Limit(match.BallVelocity*.10f,2.8f));
-            target.x=Mathf.Clamp(target.x,-47,47);
-            target.z=Mathf.Clamp(target.z,-30,30);
-            focus=Vector3.SmoothDamp(focus,target,ref followSpeed,.17f,110,dt);
+            float cinematic=0;
+            if(celebrating && match.CelebratingPlayer>=0)
+            {
+                cinematic=Mathf.SmoothStep(0,1,Mathf.Clamp01((match.CelebrationElapsed-.15f)/.65f));
+                target=Vector3.Lerp(World(match.Ball),players[match.CelebratingPlayer].Root.position+Vector3.up*.8f,cinematic);
+            }
+            target.x=Mathf.Clamp(target.x,Mathf.Lerp(-47,-53,cinematic),Mathf.Lerp(47,53,cinematic));
+            target.z=Mathf.Clamp(target.z,-32,32);
+            focus=Vector3.SmoothDamp(focus,target,ref followSpeed,celebrating?.22f:.17f,110,dt);
             float zoom=1+Mathf.Clamp01(match.BallVelocity.Length()/34f)*.12f;
-            broadcast.fieldOfView=Mathf.Lerp(broadcast.fieldOfView,37*zoom,1-Mathf.Exp(-4*dt));
-            broadcast.transform.position=focus+new Vector3(0,25,-29);
+            broadcast.fieldOfView=Mathf.Lerp(broadcast.fieldOfView,Mathf.Lerp(37*zoom,30,cinematic),1-Mathf.Exp(-4*dt));
+            broadcast.transform.position=focus+Vector3.Lerp(new Vector3(0,25,-29),new Vector3(0,8,-12),cinematic);
             broadcast.transform.LookAt(focus);
         }
 

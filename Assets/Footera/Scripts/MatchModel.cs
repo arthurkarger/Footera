@@ -3,7 +3,7 @@ using System.Numerics;
 
 namespace Footera
 {
-    public enum Phase { Playing, Restart, Finished }
+    public enum Phase { Playing, Restart, Finished, Celebrating }
     public enum BallState { Possession, Carry, GroundPass, LoftPass, ThroughPass, Receive, Shot, Loose, Contest }
     public struct Commands
     {
@@ -46,6 +46,12 @@ namespace Footera
         public int Owner = -1, Selected, LastTouch;
         public Phase State;
         public string Notice;
+        public const float CelebrationDuration = 3.6f;
+        public int CelebratingPlayer { get; private set; } = -1;
+        public float CelebrationElapsed { get; private set; }
+        int scoringTeam;
+        Vector2 celebrationTarget;
+        readonly bool[] celebrationMates = new bool[22];
         readonly TeamBrain brain = new TeamBrain();
         float delay, nextDecision, possessionTime, challengeLock, verticalSpeed, reclaimDelay;
         int kicker, intendedReceiver = -1, pokedFrom = -1;
@@ -83,8 +89,11 @@ namespace Footera
 
         void Kickoff(int team, string notice)
         {
+            CelebratingPlayer = -1;
+            CelebrationElapsed = 0;
             foreach (var p in Players)
             {
+                p.Motion.Mark(MotionKind.None, p.Position, BallRadius);
                 p.Position = new Vector2(Math.Min(-2, p.Anchor.X * p.Attack) * p.Attack, p.Anchor.Y);
                 p.Velocity = Vector2.Zero;
                 p.KickPose = p.ReceivePose = p.TacklePose = p.SavePose = 0;
@@ -120,6 +129,11 @@ namespace Footera
         public void Step(float dt, Commands input)
         {
             if (State == Phase.Finished) return;
+            if (State == Phase.Celebrating)
+            {
+                Celebrate(dt);
+                return;
+            }
             if (State == Phase.Restart)
             {
                 delay -= dt;
@@ -271,6 +285,97 @@ namespace Footera
                 }
             }
             AdvanceBall(dt,aim);
+        }
+
+        void BeginCelebration(int team, float end, float z, float crossingHeight)
+        {
+            scoringTeam = team;
+            CelebratingPlayer = kicker >= 0 && Players[kicker].Team == team && Players[kicker].Slot != 0
+                ? kicker : Nearest(team, new Vector2(end * HalfLength, z), -1, true);
+            CelebrationElapsed = 0;
+            Goals[team]++;
+            State = Phase.Celebrating;
+            Notice = team == 0 ? "Gol do Azul!" : "Gol do Coral!";
+            Owner = intendedReceiver = -1;
+            intent = default;
+            protecting = false;
+            ShotPowerPreview = 0;
+            BallMode = BallState.Loose;
+            Ball = new Vector2(end * (HalfLength + BallRadius), z);
+            Height = Math.Max(BallRadius, crossingHeight);
+            BallVelocity *= .40f;
+
+            var scorer = Players[CelebratingPlayer];
+            float side = scorer.Position.Y < 0 ? -1 : 1;
+            celebrationTarget = ClampField(scorer.Position + new Vector2(-end * 4.0f, side * 8f), 1.5f);
+            Array.Clear(celebrationMates, 0, celebrationMates.Length);
+            celebrationMates[CelebratingPlayer] = true;
+            // Only the three nearest outfield teammates join the scorer.
+            for (int n = 0; n < 3; n++)
+            {
+                int best = -1;
+                float distance = 18f * 18f;
+                for (int i = team * 11 + 1; i < team * 11 + 11; i++)
+                {
+                    if (celebrationMates[i]) continue;
+                    float d = Vector2.DistanceSquared(Players[i].Position, scorer.Position);
+                    if (d < distance) { best = i; distance = d; }
+                }
+                if (best < 0) break;
+                celebrationMates[best] = true;
+            }
+            for (int i = 0; i < Players.Length; i++)
+            {
+                var p = Players[i];
+                p.Tackle = default;
+                p.KickPose = p.ReceivePose = p.TacklePose = p.SavePose = 0;
+                p.Motion.Mark(celebrationMates[i] ? MotionKind.Celebrate :
+                    p.Team != team ? MotionKind.Miss : MotionKind.None, Ball, Height);
+            }
+        }
+
+        void Celebrate(float dt)
+        {
+            CelebrationElapsed += dt;
+            // Keep the ball inside the existing goal geometry and let it settle.
+            float end = scoringTeam == 0 ? 1 : -1;
+            BallVelocity *= Math.Max(0, 1 - dt * 5);
+            var next = Ball + BallVelocity * dt;
+            float depth = Bound(next.X * end, HalfLength + BallRadius, HalfLength + 2 - BallRadius);
+            float lateral = Bound(next.Y, -GoalHalf + BallRadius, GoalHalf - BallRadius);
+            if (depth != next.X * end) BallVelocity.X = 0;
+            if (lateral != next.Y) BallVelocity.Y = 0;
+            Ball = new Vector2(end * depth, lateral);
+            verticalSpeed -= MatchTuning.Gravity * dt;
+            Height = Bound(Height + verticalSpeed * dt, BallRadius, 2.44f - BallRadius);
+            if (Height <= BallRadius || Height >= 2.44f - BallRadius) verticalSpeed = 0;
+
+            for (int i = 0; i < Players.Length; i++)
+            {
+                var p = Players[i];
+                Vector2 desired = Vector2.Zero;
+                if (celebrationMates[i] && CelebrationElapsed < CelebrationDuration - .45f)
+                {
+                    Vector2 target = celebrationTarget;
+                    if (i != CelebratingPlayer)
+                    {
+                        float angle = (i % 11) * 2.399963f;
+                        target = ClampField(Players[CelebratingPlayer].Position +
+                            new Vector2((float)Math.Cos(angle), (float)Math.Sin(angle)) * 1.7f, 1f);
+                    }
+                    desired = Limit((target - p.Position) * 2.1f, i == CelebratingPlayer ? 4.5f : 5.5f);
+                }
+                p.Velocity += Limit(desired - p.Velocity, dt * 15f);
+                p.PreviousPosition = p.Position;
+                p.Position = ClampField(p.Position + p.Velocity * dt, .45f);
+                p.Velocity = (p.Position - p.PreviousPosition) / dt;
+                if (p.Velocity.LengthSquared() > .1f) p.Facing = Unit(p.Velocity, p.Facing);
+                else if (celebrationMates[i] && i != CelebratingPlayer)
+                    p.Facing = Unit(Players[CelebratingPlayer].Position - p.Position, p.Facing);
+            }
+            SeparatePlayers();
+            if (CelebrationElapsed >= CelebrationDuration)
+                Kickoff(1 - scoringTeam, "Saída de bola");
         }
 
         void ExecuteIntent(int player,bool firstTime,float impactHeight)
@@ -426,11 +531,7 @@ namespace Footera
                 }
                 if (Math.Abs(z) < GoalHalf - BallRadius && crossingHeight < 2.44f - BallRadius)
                 {
-                    int scoring = end > 0 ? 0 : 1;
-                    foreach(var player in Players)
-                        player.Motion.Mark(player.Team==scoring?MotionKind.Celebrate:MotionKind.Miss,Ball,Height);
-                    Goals[scoring]++;
-                    Kickoff(1 - scoring, scoring == 0 ? "Gol do Azul!" : "Gol do Coral!");
+                    BeginCelebration(end > 0 ? 0 : 1, end, z, crossingHeight);
                 }
                 else
                 {

@@ -36,6 +36,14 @@ namespace Footera
         {
             Layout();
             replay = Input.GetKeyDown(KeyCode.Return);
+            if(model.State==Phase.Celebrating)
+            {
+                keyboardCharge=false;
+                stickFinger=shotFinger=sprintFinger=protectFinger=-1;
+                stick=Vector2.zero;
+                model.ShotPowerPreview=0;
+                return new Commands();
+            }
             var cmd = new Commands {
                 Pass=Input.GetKeyDown(KeyCode.Space),
                 Tackle=Input.GetKeyDown(KeyCode.K),
@@ -159,6 +167,7 @@ namespace Footera
                 Panel(new Rect(w/2-115,m.State==Phase.Finished?h/2-44:18,230,40),m.Notice,navy,20);
             if(m.State==Phase.Finished)
                 Panel(again,Application.isMobilePlatform?"Jogar novamente":"Enter · Nova partida",navy,17);
+            else if(m.State==Phase.Celebrating) { /* Hide match controls during the cutscene. */ }
             else if(Application.isMobilePlatform)
             {
                 Panel(pad,"",new Color(.04f,.08f,.10f,.46f),15,true);

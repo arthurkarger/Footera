@@ -57,7 +57,8 @@ namespace Footera
         static bool Strike(MotionKind k) => k>=MotionKind.Drive && k<=MotionKind.FirstShot;
         static float Length(MotionKind k)
         {
-            if(k==MotionKind.Celebrate || k==MotionKind.Miss) return 1.05f;
+            if(k==MotionKind.Celebrate) return MatchModel.CelebrationDuration;
+            if(k==MotionKind.Miss) return 1.05f;
             if(k==MotionKind.Slide || k==MotionKind.Dive) return .66f;
             if(k==MotionKind.Parry || k==MotionKind.Catch) return .48f;
             if(k==MotionKind.Touch) return .14f;
@@ -74,12 +75,12 @@ namespace Footera
             bool reset=!initialized || travel.sqrMagnitude>4;
             if(reset) { travel=Vector3.zero; initialized=true; }
             previous=position;
-            var v=match.State==Phase.Playing?World(p.Velocity):Vector3.zero;
+            var v=(match.State==Phase.Playing || match.State==Phase.Celebrating)?World(p.Velocity):Vector3.zero;
             float speed=v.magnitude;
             var facing=World(p.Facing);
             var sight=ball-position; sight.y=0;
             bool tracking=p.Slot==0 || (match.Owner!=id && sight.sqrMagnitude<45 && (speed<5.4f || (sight.sqrMagnitude<22 && Vector3.Dot(v,sight)<0)));
-            if(tracking && sight.sqrMagnitude>.05f) facing=sight.normalized;
+            if(tracking && match.State!=Phase.Celebrating && sight.sqrMagnitude>.05f) facing=sight.normalized;
             if(p.Tackle.Active) facing=World(p.Tackle.Direction);
             var rotation=Quaternion.LookRotation(facing);
             float yaw=Mathf.DeltaAngle(Root.eulerAngles.y,rotation.eulerAngles.y);
@@ -184,7 +185,9 @@ namespace Footera
                 bones[arm].localRotation*=Quaternion.Euler(-keeper*26,0,sign*(keeper*14+prep*18));
                 if(action==MotionKind.Celebrate || action==MotionKind.Miss)
                 {
-                    float lift=Mathf.Sin(Mathf.PI*Mathf.Pow(t,.72f));
+                    float lift=action==MotionKind.Celebrate
+                        ? Mathf.SmoothStep(0,1,t/.14f)*(1-Mathf.SmoothStep(0,1,(t-.80f)/.20f))*(.88f+.12f*Mathf.Sin(age*7+f))
+                        : Mathf.Sin(Mathf.PI*Mathf.Pow(t,.72f));
                     bones[arm].localRotation*=Quaternion.Euler(-26*lift,0,sign*(action==MotionKind.Celebrate?139:100)*lift);
                     bones[arm+1].localRotation*=Quaternion.Euler(-(action==MotionKind.Miss?92:25)*lift,0,0);
                 }
