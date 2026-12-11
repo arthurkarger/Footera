@@ -1,0 +1,63 @@
+name: Build Footera
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        description: Build platform
+        options:
+          - Android
+          - StandaloneWindows64
+        default: Android
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: footera-build-${{ github.ref }}-${{ inputs.target }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Unity activation
+        shell: bash
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          for key in UNITY_LICENSE UNITY_EMAIL UNITY_PASSWORD; do
+            if [[ -z "${!key}" ]]; then
+              echo "::error::Missing GitHub Actions secret: $key"
+              exit 1
+            fi
+          done
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: ${{ inputs.target }}
+          unityVersion: 6000.0.83f1
+          buildMethod: Footera.Editor.ProjectSetup.Build
+          buildsPath: build
+          buildName: Footera
+          versioning: None
+          androidExportType: androidPackage
+      - name: Verify build files
+        shell: bash
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          if [[ "$TARGET" == Android ]]; then ext=apk; else ext=exe; fi
+          find build -type f -name "*.$ext" -size +0c | grep -q .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Footera-${{ inputs.target }}
+          path: build/
+          if-no-files-found: error
