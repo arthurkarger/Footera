@@ -91,6 +91,7 @@ namespace Footera
                 pending=new Commands {Move=input.Move,Sprint=input.Sprint,Protect=input.Protect,Pressure=input.Pressure};
                 accumulated-=Tick;
             }
+            art.UpdateNets(match,Time.deltaTime);
             Present(Time.deltaTime);
             audio.UpdateMix(match,Time.unscaledDeltaTime);
         }
@@ -125,8 +126,8 @@ namespace Footera
             float cinematic=0;
             if(celebrating && match.CelebratingPlayer>=0)
             {
-                cinematic=Mathf.SmoothStep(0,1,Mathf.Clamp01((match.CelebrationElapsed-.15f)/.65f));
-                target=Vector3.Lerp(World(match.Ball),players[match.CelebratingPlayer].Root.position+Vector3.up*.8f,cinematic);
+                cinematic=Mathf.SmoothStep(0,1,Mathf.Clamp01((match.CelebrationElapsed-.55f)/.72f));
+                target=Vector3.Lerp(World(match.Ball,match.Height*.45f),players[match.CelebratingPlayer].Root.position+Vector3.up*.8f,cinematic);
             }
             target.x=Mathf.Clamp(target.x,Mathf.Lerp(-47,-53,cinematic),Mathf.Lerp(47,53,cinematic));
             target.z=Mathf.Clamp(target.z,-32,32);

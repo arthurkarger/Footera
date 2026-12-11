@@ -43,6 +43,13 @@ namespace Footera
         // Presentation-only counters; they do not affect simulation or random outcomes.
         public uint PostSoundSequence { get; private set; }
         public uint BounceSoundSequence { get; private set; }
+        public uint NetImpactSequence { get; private set; }
+        public Vector3 NetImpactPoint { get; private set; }
+        public Vector3 NetImpactNormal { get; private set; }
+        public float NetImpactStrength { get; private set; }
+        public float NetImpactAge { get; private set; } = 10;
+        bool netTouched;
+        public const float GoalDepth = 2f, GoalHeight = 2.44f;
         public int Owner = -1, Selected, LastTouch;
         public Phase State;
         public string Notice;
@@ -303,7 +310,9 @@ namespace Footera
             BallMode = BallState.Loose;
             Ball = new Vector2(end * (HalfLength + BallRadius), z);
             Height = Math.Max(BallRadius, crossingHeight);
-            BallVelocity *= .40f;
+            BallVelocity *= .90f;
+            netTouched = false;
+            NetImpactAge = 10;
 
             var scorer = Players[CelebratingPlayer];
             float side = scorer.Position.Y < 0 ? -1 : 1;
@@ -334,21 +343,75 @@ namespace Footera
             }
         }
 
+        void RegisterNetContact(Vector3 point, Vector3 normal, float speed)
+        {
+            if (speed < .35f || (netTouched && NetImpactAge < .30f)) return;
+            netTouched = true;
+            NetImpactPoint = point;
+            NetImpactNormal = normal;
+            NetImpactStrength = Bound(speed / 26f, .045f, 1f);
+            NetImpactAge = 0;
+            NetImpactSequence++;
+        }
+
+        void AdvanceGoalBall(float dt)
+        {
+            NetImpactAge += dt;
+            float end = scoringTeam == 0 ? 1 : -1;
+            // Carry shot momentum into the goal, rather than stopping on the line.
+            BallVelocity *= Math.Max(0, 1 - dt * (netTouched ? 3.6f : .45f));
+            verticalSpeed -= MatchTuning.Gravity * dt;
+            var next = Ball + BallVelocity * dt;
+            float y = Height + verticalSpeed * dt;
+            float depth = next.X * end;
+            float z = next.Y;
+            float back = HalfLength + GoalDepth - BallRadius;
+            float side = GoalHalf - BallRadius;
+            float roof = GoalHeight - BallRadius;
+            // First contact with a net panel emits an impulse at its actual contact point.
+            // The soft restitution absorbs most of the ball's momentum.
+            if (depth > back && BallVelocity.X * end > 0)
+            {
+                float speed = BallVelocity.X * end;
+                RegisterNetContact(new Vector3(end * (HalfLength + GoalDepth), Bound(y, BallRadius, roof), Bound(z, -side, side)),
+                    new Vector3(end, 0, 0), speed);
+                depth = back;
+                BallVelocity.X *= -.16f;
+                BallVelocity.Y *= .52f;
+                verticalSpeed *= .55f;
+            }
+            if (Math.Abs(z) > side && BallVelocity.Y * z > 0)
+            {
+                float sign = Math.Sign(z);
+                RegisterNetContact(new Vector3(end * Bound(depth, HalfLength, HalfLength + GoalDepth), Bound(y, BallRadius, roof), sign * GoalHalf),
+                    new Vector3(0, 0, sign), Math.Abs(BallVelocity.Y));
+                z = sign * side;
+                BallVelocity.Y *= -.16f;
+                BallVelocity.X *= .55f;
+            }
+            if (y > roof && verticalSpeed > 0)
+            {
+                RegisterNetContact(new Vector3(end * Bound(depth, HalfLength, HalfLength + GoalDepth), GoalHeight, Bound(z, -side, side)),
+                    Vector3.UnitY, verticalSpeed);
+                y = roof;
+                verticalSpeed *= -.18f;
+                BallVelocity *= .6f;
+            }
+            if (y <= BallRadius)
+            {
+                y = BallRadius;
+                verticalSpeed = verticalSpeed < -2f ? -verticalSpeed * .18f : 0;
+                BallVelocity *= Math.Max(0, 1 - dt * 2.8f);
+            }
+            if (depth < HalfLength + BallRadius) { depth = HalfLength + BallRadius; BallVelocity.X = 0; }
+            Ball = new Vector2(end * Bound(depth, HalfLength + BallRadius, back), Bound(z, -side, side));
+            Height = Bound(y, BallRadius, roof);
+        }
+
         void Celebrate(float dt)
         {
             CelebrationElapsed += dt;
-            // Keep the ball inside the existing goal geometry and let it settle.
-            float end = scoringTeam == 0 ? 1 : -1;
-            BallVelocity *= Math.Max(0, 1 - dt * 5);
-            var next = Ball + BallVelocity * dt;
-            float depth = Bound(next.X * end, HalfLength + BallRadius, HalfLength + 2 - BallRadius);
-            float lateral = Bound(next.Y, -GoalHalf + BallRadius, GoalHalf - BallRadius);
-            if (depth != next.X * end) BallVelocity.X = 0;
-            if (lateral != next.Y) BallVelocity.Y = 0;
-            Ball = new Vector2(end * depth, lateral);
-            verticalSpeed -= MatchTuning.Gravity * dt;
-            Height = Bound(Height + verticalSpeed * dt, BallRadius, 2.44f - BallRadius);
-            if (Height <= BallRadius || Height >= 2.44f - BallRadius) verticalSpeed = 0;
+            AdvanceGoalBall(dt);
 
             for (int i = 0; i < Players.Length; i++)
             {

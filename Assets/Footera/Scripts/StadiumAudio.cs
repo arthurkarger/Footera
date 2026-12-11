@@ -13,7 +13,7 @@ namespace Footera
         readonly uint[] motion=new uint[22];
         readonly System.Random variation=new System.Random(8701);
         Phase phase;
-        uint postSequence,bounceSequence;
+        uint postSequence,bounceSequence,netSequence;
         int score;
         float excitement, touchCooldown, footDistance, reactionCooldown;
         bool disposed;
@@ -41,7 +41,7 @@ namespace Footera
             else { cheer=null;gasp=null; }
             whistle=MakeWhistle(false);
             fullTime=MakeWhistle(true);
-            net=Impact("Rede",.29f,68,0.40f,318,0);
+            net=MakeNetSound();
             post=Impact("Trave",.48f,580,.22f,616,1);
             bounce=Impact("Quique",.14f,100,.31f,907,0);
             step=Impact("Passo na grama",.095f,76,.55f,678,0);
@@ -77,6 +77,7 @@ namespace Footera
             score=m.Goals[0]+m.Goals[1];
             postSequence=m.PostSoundSequence;
             bounceSequence=m.BounceSoundSequence;
+            netSequence=m.NetImpactSequence;
             for(int i=0;i<22;i++)motion[i]=m.Players[i].Motion.Sequence;
             excitement=touchCooldown=footDistance=reactionCooldown=0;
             reactions.Stop();effects.Stop();referee.Stop();
@@ -112,7 +113,6 @@ namespace Footera
                 reactionCooldown=0;
                 reactions.Stop();
                 React(cheer,.78f,1);
-                Effect(net,.40f);
                 referee.PlayOneShot(whistle,.47f);
             }
             if(phase!=m.State)
@@ -120,6 +120,11 @@ namespace Footera
                 if(m.State==Phase.Finished)referee.PlayOneShot(fullTime,.65f);
                 else if(m.State==Phase.Playing)referee.PlayOneShot(whistle,.57f);
                 phase=m.State;
+            }
+            if(m.NetImpactSequence!=netSequence)
+            {
+                netSequence=m.NetImpactSequence;
+                Effect(net,Mathf.Lerp(.32f,.95f,m.NetImpactStrength),m.NetImpactPoint.Z/18f);
             }
             if(m.PostSoundSequence!=postSequence)
             {
@@ -294,6 +299,31 @@ namespace Footera
                 data[i]=Mathf.Clamp((body*(1-noiseMix)+click)*envelope,-1,1);
             }
             return Clip(name,data);
+        }
+
+        static AudioClip MakeNetSound()
+        {
+            // Short fabric snap, low ball thump and decaying mesh rustle.
+            const float duration=.64f;
+            var data=new float[Mathf.CeilToInt(duration*Rate)];
+            uint seed=318;
+            float low=0,mid=0,slow=0;
+            for(int i=0;i<data.Length;i++)
+            {
+                float t=i/(float)Rate;
+                float n=Noise(ref seed);
+                low+=.045f*(n-low);
+                mid+=.32f*(n-mid);
+                slow+=.012f*(n-slow);
+                float attack=Mathf.Clamp01(t/.004f);
+                float snap=(mid-low)*1.30f*Mathf.Exp(-t*37f);
+                float thump=.47f*Mathf.Sin(2*Mathf.PI*(83*t-27*t*t))*Mathf.Exp(-t*29f);
+                float flutter=.58f+.42f*Mathf.Sin(t*87f+slow*6);
+                float rustle=((mid-low)*.8f+(n-mid)*.20f)*flutter*Mathf.Exp(-t*7.8f);
+                float tail=Mathf.Clamp01((duration-t)/.045f);
+                data[i]=Mathf.Clamp((snap+thump+rustle)*attack*tail,-.95f,.95f);
+            }
+            return Clip("Rede · impacto e tecido",data);
         }
 
         static AudioClip MakeWhistle(bool ending)

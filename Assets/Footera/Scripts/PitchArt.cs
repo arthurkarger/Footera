@@ -15,6 +15,7 @@ namespace Footera
         readonly bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
         public readonly Mesh[] Kits = new Mesh[4];
         public readonly Mesh Ball, Marker, Shadow;
+        readonly GoalNet[] nets = new GoalNet[2];
 
         public PitchArt(Material material, Transform parent)
         {
@@ -39,9 +40,7 @@ namespace Footera
                     Box(s*54.5f,1.22f,j*3.66f,.09f,2.44f,.09f,white);
                 }
                 Box(s*52.5f,2.44f,0,.14f,.14f,7.45f,white);
-                for (int j=0;j<=12;j++)
-                    Box(s*54.5f,1.22f,-3.66f+j*.61f,.045f,2.44f,.045f,white);
-                for(int j=0;j<=4;j++) Box(s*54.5f,j*.61f,0,.045f,.045f,7.32f,white);
+                nets[s > 0 ? 0 : 1] = new GoalNet(s, parent, material, linear);
                 for(int j=0;j<3;j++)
                     Box(0,.55f+j*.65f,s*(38+j*1.6f),118,1+j*.8f,1.6f,
                         j%2==0 ? new Color32(39,65,75,255) : new Color32(88,110,113,255));
@@ -177,6 +176,153 @@ namespace Footera
             return obj.transform;
         }
 
-        public void Dispose() { foreach(var mesh in owned) Object.Destroy(mesh); }
+        public void UpdateNets(MatchModel match, float dt)
+        {
+            foreach(var net in nets) net.Update(match, dt);
+        }
+
+        public void Dispose()
+        {
+            foreach(var net in nets) net.Dispose();
+            foreach(var mesh in owned) Object.Destroy(mesh);
+        }
+
+        // Four connected panels, fixed at the posts and ground, with a damped
+        // travelling displacement wave. One dynamic mesh per goal; no cloth solver,
+        // colliders, rigidbodies, or per-frame managed allocations.
+        sealed class GoalNet
+        {
+            readonly int sign;
+            readonly Mesh mesh;
+            readonly Vector3[] rest, current;
+            readonly int[] edgeA, edgeB;
+            readonly float[] anchor;
+            readonly Vector3[] renderVertices;
+            readonly GameObject obj;
+            uint sequence;
+            float age = 10, strength;
+            Vector3 point, normal;
+            bool moving;
+
+            public GoalNet(int sign, Transform parent, Material material, bool linear)
+            {
+                this.sign = sign;
+                var nodes = new List<Vector3>();
+                var weights = new List<float>();
+                var a = new List<int>();
+                var b = new List<int>();
+                float front = sign * MatchModel.HalfLength, back = sign * (MatchModel.HalfLength + MatchModel.GoalDepth);
+                float w = MatchModel.GoalHalf, h = MatchModel.GoalHeight;
+                void Edge(int i, int j) { a.Add(i); b.Add(j); }
+                void Panel(Vector3 origin, Vector3 u, Vector3 v, int cols, int rows, bool frontFixed)
+                {
+                    int start = nodes.Count;
+                    for(int j=0;j<=rows;j++)
+                    for(int i=0;i<=cols;i++)
+                    {
+                        float x=i/(float)cols, y=j/(float)rows;
+                        nodes.Add(origin+u*x+v*y);
+                        // Keep outside supports anchored, with soft edges near the frame.
+                        float pin=Mathf.Sin(Mathf.PI*x)*Mathf.Sin(Mathf.PI*y);
+                        weights.Add(Mathf.Pow(Mathf.Max(0,pin),.48f));
+                        int index=start+j*(cols+1)+i;
+                        if(i>0) Edge(index-1,index);
+                        if(j>0) Edge(index-cols-1,index);
+                    }
+                }
+                Panel(new Vector3(back,0,-w),new Vector3(0,0,2*w),new Vector3(0,h,0),24,8,false);
+                Panel(new Vector3(front,0,-w),new Vector3(back-front,0,0),new Vector3(0,h,0),7,8,true);
+                Panel(new Vector3(front,0,w),new Vector3(back-front,0,0),new Vector3(0,h,0),7,8,true);
+                Panel(new Vector3(front,h,-w),new Vector3(back-front,0,0),new Vector3(0,0,2*w),7,24,true);
+                rest=nodes.ToArray(); current=new Vector3[rest.Length]; anchor=weights.ToArray();
+                edgeA=a.ToArray(); edgeB=b.ToArray();
+                renderVertices=new Vector3[edgeA.Length*8];
+                var colors=new Color32[renderVertices.Length];
+                var triangles=new int[edgeA.Length*24];
+                var tint=new Color(.91f,.94f,.90f);
+                Color32 color=linear?tint.linear:tint;
+                for(int i=0;i<colors.Length;i++) colors[i]=color;
+                for(int i=0;i<edgeA.Length*2;i++)
+                {
+                    int v=i*4,t=i*12;
+                    triangles[t]=v; triangles[t+1]=v+1; triangles[t+2]=v+2;
+                    triangles[t+3]=v; triangles[t+4]=v+2; triangles[t+5]=v+3;
+                    triangles[t+6]=v; triangles[t+7]=v+2; triangles[t+8]=v+1;
+                    triangles[t+9]=v; triangles[t+10]=v+3; triangles[t+11]=v+2;
+                }
+                mesh=new Mesh {name="Rede elástica"};
+                mesh.MarkDynamic();
+                System.Array.Copy(rest,current,rest.Length);
+                BuildVertices();
+                mesh.vertices=renderVertices; mesh.colors32=colors; mesh.triangles=triangles;
+                mesh.RecalculateNormals();
+                mesh.bounds=new Bounds(new Vector3((front+back)*.5f,h*.5f,0),new Vector3(5,6,11));
+                obj=new GameObject("Rede dinâmica "+sign);
+                obj.transform.SetParent(parent,false);
+                obj.AddComponent<MeshFilter>().sharedMesh=mesh;
+                var renderer=obj.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial=material;
+                renderer.shadowCastingMode=ShadowCastingMode.Off;
+                renderer.receiveShadows=false;
+            }
+
+            void BuildVertices()
+            {
+                const float radius=.012f;
+                for(int i=0;i<edgeA.Length;i++)
+                {
+                    var a=current[edgeA[i]]; var b=current[edgeB[i]];
+                    var direction=(b-a).normalized;
+                    var axis=Vector3.Cross(direction,Mathf.Abs(direction.y)>.85f?Vector3.right:Vector3.up).normalized*radius;
+                    var cross=Vector3.Cross(direction,axis);
+                    int j=i*8;
+                    renderVertices[j]=a-axis; renderVertices[j+1]=a+axis;
+                    renderVertices[j+2]=b+axis; renderVertices[j+3]=b-axis;
+                    renderVertices[j+4]=a-cross; renderVertices[j+5]=a+cross;
+                    renderVertices[j+6]=b+cross; renderVertices[j+7]=b-cross;
+                }
+            }
+
+            public void Update(MatchModel match,float dt)
+            {
+                if(sequence!=match.NetImpactSequence)
+                {
+                    sequence=match.NetImpactSequence;
+                    var p=match.NetImpactPoint;
+                    if(p.X*sign>0)
+                    {
+                        point=new Vector3(p.X,p.Y,p.Z);
+                        var n=match.NetImpactNormal;
+                        normal=new Vector3(n.X,n.Y,n.Z);
+                        strength=match.NetImpactStrength;
+                        age=match.NetImpactAge;
+                        moving=true;
+                    }
+                }
+                if(!moving) return;
+                age+=Mathf.Min(dt,.1f);
+                if(age>=1.45f || match.State!=Phase.Celebrating)
+                {
+                    System.Array.Copy(rest,current,rest.Length);
+                    moving=false;
+                }
+                else
+                {
+                    for(int i=0;i<rest.Length;i++)
+                    {
+                        float distance=Vector3.Distance(rest[i],point);
+                        float t=age-distance*.055f;
+                        float wave=t<=0?0:Mathf.Sin(t*20f)*Mathf.Exp(-t*5f);
+                        float falloff=Mathf.Exp(-distance*distance/3.8f);
+                        float displacement=wave*falloff*anchor[i]*(.14f+strength*1.05f);
+                        current[i]=rest[i]+normal*displacement;
+                    }
+                }
+                BuildVertices();
+                mesh.vertices=renderVertices;
+            }
+
+            public void Dispose() { Object.Destroy(mesh); Object.Destroy(obj); }
+        }
     }
 }
