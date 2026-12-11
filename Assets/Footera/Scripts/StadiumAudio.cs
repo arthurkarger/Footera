@@ -14,7 +14,7 @@ namespace Footera
         readonly uint[] motion=new uint[22];
         readonly System.Random variation=new System.Random(8701);
         Phase phase;
-        uint postSequence,bounceSequence,netSequence;
+        uint whistles,postSequence,bounceSequence,netSequence;
         int score;
         float excitement, touchCooldown, footDistance, reactionCooldown;
         bool disposed;
@@ -130,6 +130,11 @@ namespace Footera
                 React(cheer,.78f,1);
                 referee.PlayOneShot(whistle,.47f);
             }
+            if(whistles!=m.Whistles)
+            {
+                whistles=m.Whistles;
+                referee.PlayOneShot(whistle,m.Ready?.51f:.76f);
+            }
             if(phase!=m.State)
             {
                 if(m.State==Phase.Finished)referee.PlayOneShot(fullTime,.65f);
@@ -194,6 +199,7 @@ namespace Footera
                         Effect(Pick(kicks),.43f,pan);
                         if(Math.Abs(m.Ball.X)>32)React(gasp,.42f,.72f);
                         break;
+                    case MotionKind.Fall:
                     case MotionKind.Bump:
                         Effect(bounce,.24f,pan);break;
                     case MotionKind.Miss:

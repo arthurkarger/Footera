@@ -204,6 +204,7 @@ namespace Footera
             verticalSpeed=lift;
             bend=Vector2.Zero;
             Crossing=false;
+            if(motion!=MotionKind.Punch) RecordPlay(id);
             kicker=id;
             LastTouch=p.Team;
             intendedReceiver=-1;

@@ -20,11 +20,22 @@ Abra a raiz do projeto pelo Unity Hub, aguarde a importação e abra **Assets/Fo
 | Colocada | Segure L ao soltar J | Solte Chute acima do botão |
 | Cobertura | Segure Ctrl ao soltar J | Arraste Chute bem para cima (além de um botão) |
 | Sprint / proteger | Shift / L | Correr / Proteger |
-| Desarmar perto da bola | K | Desarme |
+| Conter e acompanhar | Segure L na defesa | Segure Pressão e ajuste a direção |
+| Desarmar em pé | K | Desarme |
+| Carrinho | Shift + K | Segure Correr e toque em Desarme |
+| Falta | WASD, clique ou arraste na bola, carregue J | Mire no analógico, arraste o ponto vermelho e carregue Chute |
+| Falta curta ou cruzada | Espaço ou R | Passe ou Cruzar |
+| Saltar com a barreira | K | Pular |
+| Bater pênalti | WASD e J | Analógico e Chute |
+| Defender pênalti | Segure A ou D durante a corrida | Segure o analógico para o lado do mergulho até a batida |
 | Trocar de marcador | Tab | Trocar |
 | Jogar novamente após o apito final | Enter | Jogar novamente |
 
 Aponte antes de passar para escolher um companheiro naquela direção. O controle troca para o destinatário. Durante a recepção, aponte e toque em passe ou chute para jogar de primeira. Para tabelar, aponte de volta para quem fez o passe. A direção lateral no chute ajusta a mira dentro da baliza. A bola livre pode ser dominada ou interceptada pelos dois times. Na ponta, cruze antes de chegar à área para adiantar a bola na corrida do atacante. No escanteio, uma carga maior favorece o segundo poste. O salto é automático e depende do alcance e do tempo de chegada. Laterais e tiros de meta usam reposição simplificada com a bola no pé.
+
+Nas faltas, o ponto de contato deslocado para os lados curva a bola. A altura do ponto altera a elevação e a queda do chute. A linha pontilhada mostra o início da trajetória. Na falta indireta, outro jogador precisa tocar na bola para valer gol.
+
+No pênalti, pressione Chute quando o círculo estiver pequeno e solte ao atingir a força desejada. Ao defender, deixe o analógico centralizado para ficar no meio. O árbitro sinaliza vantagem e pode voltar à falta se o lance perder a vantagem nos primeiros segundos.
 
 ## Build
 

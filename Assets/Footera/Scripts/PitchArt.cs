@@ -13,8 +13,8 @@ namespace Footera
         readonly List<Mesh> owned = new List<Mesh>();
         readonly Material material;
         readonly bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
-        public readonly Mesh[] Kits = new Mesh[4];
-        public readonly Mesh Ball, Marker, Shadow;
+        public readonly Mesh[] Kits = new Mesh[5];
+        public readonly Mesh Ball, Marker, Shadow, Yellow, Red;
         readonly GoalNet[] nets = new GoalNet[2];
 
         public PitchArt(Material material, Transform parent)
@@ -49,7 +49,7 @@ namespace Footera
             Stripe(0,0,.35f,.35f,white);
             Spawn("Campo", Finish("Campo"), parent);
             Color32[] shirts = {new Color32(37,112,218,255),new Color32(231,76,58,255),
-                new Color32(244,186,43,255),new Color32(127,77,176,255)};
+                new Color32(244,186,43,255),new Color32(127,77,176,255),new Color32(28,33,37,255)};
             var dark = new Color32(34,47,66,255);
             for(int i=0;i<Kits.Length;i++)
             {
@@ -72,7 +72,7 @@ namespace Footera
                     int arm=(int)Joint.LeftArm+3*side, leg=(int)Joint.LeftThigh+3*side;
                     Part((Joint)arm,sign*.39f,1.34f,0,.18f,.26f,.24f,shirts[i]);
                     Part((Joint)(arm+1),sign*.405f,1.06f,0,.145f,.27f,.16f,skin);
-                    Part((Joint)(arm+2),sign*.41f,.89f,.03f,.15f,.13f,.17f,i>=2?white:(Color)skin);
+                    Part((Joint)(arm+2),sign*.41f,.89f,.03f,.15f,.13f,.17f,i==2 || i==3?white:(Color)skin);
                     Part((Joint)leg,sign*.16f,.74f,.015f,.22f,.36f,.25f,dark);
                     Part((Joint)leg,sign*.16f,.55f,.025f,.18f,.12f,.20f,skin);
                     Part((Joint)(leg+1),sign*.16f,.31f,.02f,.18f,.40f,.20f,white);
@@ -89,6 +89,10 @@ namespace Footera
             Marker=Finish("Seleção");
             Ring(.50f,.49f,.013f,12,new Color32(39,98,65,255));
             Shadow=Finish("Sombra");
+            Box(0,.13f,0,.20f,.29f,.025f,Color.yellow);
+            Yellow=Finish("Amarelo");
+            Box(0,.13f,0,.20f,.29f,.025f,Color.red);
+            Red=Finish("Vermelho");
         }
 
         static Vector3 Globe(int r,int j)

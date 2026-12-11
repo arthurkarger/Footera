@@ -26,6 +26,7 @@ namespace Footera
             for(int i=p.Team*11;i<p.Team*11+11;i++)
             {
                 if(i==passer) continue;
+                if(m.Players[i].SentOff) continue;
                 var mate=m.Players[i];
                 float range=Vector2.Distance(m.Ball,mate.Position);
                 float pace=Bound(MatchTuning.GroundSpeed+range*.20f+force*2,
@@ -46,6 +47,7 @@ namespace Footera
                     float clear=3,space=6;
                     for(int j=(1-p.Team)*11;j<(2-p.Team)*11;j++)
                     {
+                        if(m.Players[j].SentOff) continue;
                         var rival=m.Players[j];
                         float t=Bound(Vector2.Dot(rival.Position-m.Ball,unit)/pace,0,travel);
                         var predicted=rival.Position+Limit(rival.Velocity*Math.Min(t,.45f),2);
@@ -90,6 +92,7 @@ namespace Footera
             for(int i=p.Team*11+1;i<(p.Team+1)*11;i++)
             {
                 if(i==passer) continue;
+                if(m.Players[i].SentOff) continue;
                 var runner=m.Players[i];
                 var natural=Unit(forward*.66f+Unit(runner.Velocity,forward)*.44f+aim*.28f,forward);
                 for(int lane=-1;lane<=1;lane++)
@@ -109,6 +112,7 @@ namespace Footera
                     float safety=5;
                     for(int j=(1-p.Team)*11;j<(2-p.Team)*11;j++)
                     {
+                        if(m.Players[j].SentOff) continue;
                         var d=m.Players[j];
                         float along=Bound(Vector2.Dot(d.Position-m.Ball,axis),0,distance);
                         float speed=distance/seconds+.5f*MatchTuning.RollDrag*seconds;
@@ -168,6 +172,7 @@ namespace Footera
                 for(int j=0;j<m.Players.Length;j++)
                 {
                     if(j==shooter) continue;
+                    if(m.Players[j].SentOff) continue;
                     var d=m.Players[j];
                     float station=Vector2.Dot(d.Position-m.Ball,axis);
                     if(station<=0 || station>length+.25f) continue;

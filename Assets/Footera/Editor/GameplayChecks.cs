@@ -136,7 +136,8 @@ namespace Footera.Editor
             var m=Fixture(new Vector2(40,5),new Vector2(2,0));
             m.Players[9].Position=new Vector2(28,4);
             m.Ball=new Vector2(28.6f,4);
-            for(int i=11;i<22;i++) m.Players[i].Position=new Vector2(-25,(i-16)*4);
+            // Keep the runner onside, with two opponents well outside the passing lane.
+            for(int i=11;i<22;i++) m.Players[i].Position=new Vector2(i<13?46:-25,(i-16)*4);
             m.Pass(9,Vector2.UnitX,true);
             m.Step(Tick,new Commands{Shoot=true,LowShot=true,ShotPower=.72f,Move=-Vector2.UnitY});
             for(int i=0;i<180 && m.BallMode==BallState.ThroughPass;i++) m.Step(Tick,default);
@@ -519,6 +520,196 @@ namespace Footera.Editor
             }
         }
 
+        static MatchModel Trip(float x,bool slide,bool clear=false,int sign=1,int cautions=0,bool sideOn=false)
+        {
+            var m=Fixture(new Vector2(-15,18),Vector2.Zero);
+            int carrier=sign>0?9:20;
+            int defender=sign>0?14:3;
+            int defending=m.Players[defender].Team;
+            for(int i=0;i<22;i++)
+            {
+                var p=m.Players[i];
+                float depth=p.Team==defending && (!clear || p.Slot==0)?48:2;
+                p.Position=new Vector2(depth*sign,(p.Slot-5)*3);
+                p.Velocity=Vector2.Zero;
+            }
+            var runner=m.Players[carrier];
+            runner.Position=new Vector2(x*sign,0);
+            runner.Facing=Vector2.UnitX*sign;
+            var marker=m.Players[defender];
+            var approach=sideOn?Vector2.UnitY:runner.Facing;
+            marker.Position=runner.Position-approach*1.15f;
+            marker.Facing=approach;
+            marker.Cautions=cautions;
+            if(sign<0) marker.Velocity=runner.Facing*6;
+            m.Owner=carrier;
+            m.Selected=sign>0?carrier:defender;
+            m.LastTouch=runner.Team;
+            m.Ball=runner.Position+runner.Facing*.51f;
+            marker.Tackle.Begin(marker,carrier,approach,slide,m.Height);
+            for(int n=0;n<25 && !m.TakingKick;n++) m.Step(Tick,default);
+            Require(m.TakingKick,"late foot catches runner before ball");
+            return m;
+        }
+
+        static void WaitForKick(MatchModel m)
+        {
+            for(int n=0;n<900 && !m.Ready;n++)
+            {
+                var start=m.Ball;
+                m.Step(Tick,default);
+                Require(Vector2.Distance(m.Ball,start)<.33f,"dead ball returns continuously");
+            }
+            Require(m.Ready && m.Ball==m.KickSpot,"restart formation ready");
+        }
+
+        static void CheckAdvantageAndCards()
+        {
+            var m=Fixture(new Vector2(-10,12),Vector2.Zero);
+            var runner=m.Players[9];
+            var marker=m.Players[14];
+            runner.Velocity=Vector2.UnitX*3;
+            marker.Position=new Vector2(-.88f,0);
+            marker.Facing=Vector2.UnitX;
+            marker.Velocity=Vector2.UnitX*4;
+            marker.Tackle.Begin(marker,9,Vector2.UnitX,false,m.Height);
+            for(int n=0;n<20 && !m.Advantage;n++)
+                m.Step(Tick,new Commands{Move=Vector2.UnitX*.53f});
+            Require(m.Advantage && !m.TakingKick,"advantage when the runner stays up");
+            m.Owner=15;
+            m.Step(Tick,default);
+            Require(!m.Advantage && m.Kick==RestartType.Direct,"advantage recalled on immediate turnover");
+
+            m=Trip(12,true,false,1,1);
+            Require(m.Players[14].SentOff && m.Players[14].Cautions==2 && m.Card==Sanction.Red,
+                "second yellow sends off offender");
+            WaitForKick(m);
+            m.Step(Tick,new Commands{Pass=true});
+            for(int n=0;n<90 && m.TakingKick;n++) m.Step(Tick,default);
+            Require(m.IntendedReceiver>=0 && m.BallMode==BallState.GroundPass,
+                "short free kick after dismissal");
+            for(int n=0;n<120;n++)
+            {
+                m.Step(Tick,default);
+                Require(m.Owner!=14 && m.IntendedReceiver!=14 && m.Nearest(1,m.Players[14].Position)!=14,
+                    "dismissed player excluded from active play");
+            }
+        }
+
+        static void CheckDiscipline()
+        {
+            var m=Trip(26,true);
+            Require(m.Kick==RestartType.Direct && m.Card==Sanction.Yellow &&
+                m.Players[14].Cautions==1,"reckless slide cautioned");
+            WaitForKick(m);
+            Require(m.WallCount>=3,"wall in shooting range");
+            foreach(var p in m.Players)
+                if(p.Team==1 && !p.SentOff)
+                    Require(Vector2.Distance(m.KickSpot,p.Position)>=9.14f,"defenders respect free-kick distance");
+            m.Step(Tick,new Commands{Contact=new Vector2(.7f,-.45f)});
+            var curve=m.Preview(.35f,.64f);
+            m.Step(Tick,new Commands{Shoot=true,ShotPower=.64f,Contact=new Vector2(.7f,-.45f)});
+            for(int n=0;n<80 && m.TakingKick;n++) m.Step(Tick,default);
+            Require(m.BallMode==BallState.Shot && m.Ball==m.KickSpot,"run-up releases at spot");
+            for(int n=0;n<21 && m.BallMode==BallState.Shot;n++) m.Step(Tick,default);
+            Require(m.BallMode!=BallState.Shot || Math.Abs(m.Ball.Y-curve.Z)<.08f,"spin matches preview");
+
+            m=Trip(28,false,true);
+            Require(m.Players[14].SentOff && m.Card==Sanction.Red,"denied clear chance outside area");
+            m.NewMatch();
+            Require(!m.Players[14].SentOff && m.Players[14].Cautions==0,"new match clears sanctions");
+            m=Trip(38,false,true,sideOn:true);
+            Require(m.Kick==RestartType.Penalty && m.Card==Sanction.Yellow && !m.Players[14].SentOff,
+                "denial in the box while challenging for the ball is cautioned");
+            m=Trip(38,false,true);
+            Require(m.Kick==RestartType.Penalty && m.Card==Sanction.Red,"denial from behind with no play on ball");
+        }
+
+        static void CheckOffside()
+        {
+            var m=Fixture(new Vector2(41,0),Vector2.Zero);
+            m.Players[9].Position=new Vector2(28,0);
+            m.Ball=new Vector2(28.5f,0);
+            for(int i=11;i<22;i++) m.Players[i].Position=new Vector2(i==11?49:35,17+i%11);
+            m.Pass(9,Vector2.UnitX);
+            Require((m.OffsideMask&(1<<10))!=0 && !m.TakingKick,"position alone does not stop play");
+            for(int i=11;i<22;i++) m.Players[i].Position.X=48;
+            for(int n=0;n<80 && !m.TakingKick;n++) m.Step(Tick,default);
+            Require(m.Offsides==1 && m.Kick==RestartType.Indirect && m.LastTouch==1,
+                "intervention judged against the line at release");
+            WaitForKick(m);
+            for(int n=0;n<150 && m.TakingKick;n++) m.Step(Tick,default);
+            Require(m.IntendedReceiver>=11,"opponent plays indirect restart");
+            m=Fixture(new Vector2(38,0),Vector2.Zero);
+            m.Pass(9,Vector2.UnitX);
+            Require(m.OffsideMask==0,"level attacker is onside");
+        }
+
+        static void CheckPenalties()
+        {
+            foreach(int sign in new[]{1,-1})
+            {
+                var m=Trip(39,sign<0,false,sign);
+                Require(m.Kick==RestartType.Penalty,"inside-area trip awards penalty");
+                WaitForKick(m);
+                int keeper=sign>0?11:0;
+                Require(Math.Abs(m.Players[keeper].Position.X-sign*MatchModel.HalfLength)<.06f &&
+                    Math.Abs(m.KickSpot.X-sign*41.5f)<.001f,"goal line and penalty mark");
+                for(int i=0;i<22;i++)
+                    if(i!=m.Owner && i!=keeper)
+                        Require(m.Players[i].Position.X*sign<41.5f &&
+                            Vector2.Distance(m.KickSpot,m.Players[i].Position)>=9.15f,"penalty exclusion");
+                var aim=new Vector2(.8f,.25f);
+                for(int n=0;n<33;n++) m.Step(Tick,new Commands{Move=aim});
+                m.Step(Tick,new Commands{Charge=true,Move=aim});
+                if(sign>0) Require(m.Precision<.01f,"small timing ring captured on press");
+                for(int n=0;n<120 && m.TakingKick;n++)
+                    m.Step(Tick,new Commands{Move=aim,Shoot=n==12,ShotPower=.7f});
+                Require(m.BallMode==BallState.Shot && m.BallVelocity.X*sign>0,"penalty runs up and strikes forward");
+                if(sign<0) Require(m.Players[0].Motion.Kind==MotionKind.Dive,"manual goalkeeper commits");
+                for(int n=0;n<90 && m.BallMode==BallState.Shot;n++) m.Step(Tick,default);
+                Require(m.BallMode!=BallState.Shot,"penalty resolves");
+            }
+        }
+
+        static void CheckManualSave()
+        {
+            foreach(int side in new[]{-1,0,1})
+            {
+                var m=Trip(39,true,false,-1);
+                WaitForKick(m);
+                for(int n=0;n<180 && (m.TakingKick || m.BallMode==BallState.Shot);n++)
+                    m.Step(Tick,new Commands{Move=new Vector2(side,0)});
+                if(side<0) Require(m.LastTouch==0 && m.Owner<0 && m.Goals[1]==0,
+                    "well-directed dive parries a reachable penalty");
+                else Require(m.Goals[1]==1,"keeper cannot correct a wrong commitment in flight");
+            }
+        }
+
+        static void CheckWallAndDelivery()
+        {
+            var m=Trip(25,false);
+            WaitForKick(m);
+            int wall=m.WallMask;
+            m.Step(Tick,new Commands {Shoot=true,ShotPower=.7f,Move=-Vector2.UnitY});
+            bool jumped=false;
+            for(int n=0;n<140 && (m.TakingKick || m.BallMode==BallState.Shot);n++)
+            {
+                m.Step(Tick,default);
+                for(int i=0;i<22;i++)
+                    if((wall&(1<<i))!=0 && m.Players[i].Jump.Height>.06f) jumped=true;
+            }
+            Require(jumped && m.LastTouch==1 && (wall&(1<<m.LastPasser))!=0,
+                "a low free kick meets a jumping wall physically");
+
+            m=Trip(20,false);
+            WaitForKick(m);
+            m.Step(Tick,new Commands{Lob=true});
+            for(int n=0;n<100 && m.TakingKick;n++)m.Step(Tick,default);
+            Require(m.BallMode==BallState.LoftPass && m.IntendedReceiver>=0,
+                "lofted delivery from a stationary free kick");
+        }
+
         [MenuItem("Footera/Run gameplay checks")]
         public static void Run()
         {
@@ -574,6 +765,12 @@ namespace Footera.Editor
             CheckCorners();
             CheckAirContacts();
             CheckWingPlay();
+            CheckDiscipline();
+            CheckAdvantageAndCards();
+            CheckOffside();
+            CheckPenalties();
+            CheckManualSave();
+            CheckWallAndDelivery();
             Debug.Log("Footera gameplay checks passed.");
         }
     }

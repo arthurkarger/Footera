@@ -13,7 +13,10 @@ namespace Footera
         PitchArt art;
         Material material;
         Camera broadcast;
-        Transform ball, marker, shadow;
+        Transform ball, marker, shadow, yellow, red;
+        PlayerAnimator official;
+        float setView;
+        Vector3 kickTarget, kickOffset;
         Vector3 focus, followSpeed, cameraOffset;
         const float BroadcastFov=34f;
         static readonly Vector3 BroadcastOffset=new Vector3(0,19,-25);
@@ -39,6 +42,9 @@ namespace Footera
                 var kit=art.Kits[p.Team+(p.Slot==0?2:0)];
                 players[i]=new PlayerAnimator((p.Team==0?"Azul ":"Coral ")+(p.Slot+1),transform,kit,material,controller,i);
             }
+            official=new PlayerAnimator("Árbitro",transform,art.Kits[4],material,controller,22);
+            yellow=art.Spawn("Amarelo",art.Yellow,official.CardHand);
+            red=art.Spawn("Vermelho",art.Red,official.CardHand);
             ball=art.Spawn("Bola",art.Ball,transform);
             shadow=art.Spawn("Sombra da bola",art.Shadow,transform);
             marker=art.Spawn("Jogador selecionado",art.Marker,transform);
@@ -67,6 +73,8 @@ namespace Footera
                 pending=new Commands();
                 Capture();
             }
+            pending.Contact=input.Contact;
+            pending.Charge|=input.Charge;
             pending.Move=input.Move;
             pending.Sprint=input.Sprint; pending.Protect=input.Protect; pending.Pressure=input.Pressure;
             if(input.Pass || input.Through || input.Lob || input.Shoot)
@@ -93,7 +101,7 @@ namespace Footera
                     }
                     Capture();
                 }
-                pending=new Commands {Move=input.Move,Sprint=input.Sprint,Protect=input.Protect,Pressure=input.Pressure};
+                pending=new Commands {Contact=input.Contact,Move=input.Move,Sprint=input.Sprint,Protect=input.Protect,Pressure=input.Pressure};
                 accumulated-=Tick;
             }
             art.UpdateNets(match,Time.deltaTime);
@@ -115,8 +123,20 @@ namespace Footera
             var ballTarget=World(V2.Lerp(previousBall,match.Ball,alpha),Mathf.Lerp(previousHeight,match.Height,alpha));
             for(int i=0;i<players.Length;i++)
             {
+                bool active=!match.Players[i].SentOff || Mathf.Abs(match.Players[i].Position.Y)<=MatchModel.HalfWidth+2;
+                if(players[i].Root.gameObject.activeSelf!=active) players[i].Root.gameObject.SetActive(active);
+                if(!active) continue;
                 var position=World(V2.Lerp(previousPositions[i],match.Players[i].Position,alpha));
                 players[i].Sample(match,i,position,ballTarget,broadcast.transform.position,dt);
+            }
+            official.Sample(match,22,World(match.Referee.Position),ballTarget,broadcast.transform.position,dt);
+            bool showing=match.CardTime>.22f && match.CardTime<1.92f;
+            yellow.gameObject.SetActive(showing && match.DisplayCard==Sanction.Yellow);
+            red.gameObject.SetActive(showing && match.DisplayCard==Sanction.Red);
+            if(showing)
+            {
+                var card=match.DisplayCard==Sanction.Yellow?yellow:red;
+                card.rotation=broadcast.transform.rotation;
             }
             var delta=ballTarget-ball.position;
             if(delta.sqrMagnitude<16 && delta.sqrMagnitude>.000001f)
@@ -160,12 +180,25 @@ namespace Footera
             target.x=Mathf.Clamp(target.x,Mathf.Lerp(-47,-53,cinematic),Mathf.Lerp(47,53,cinematic));
             target.z=Mathf.Clamp(target.z,-32,32);
             // Smooth pan and zoom independently. Keep the gameplay camera side fixed.
+            bool set=match.TakingKick && match.CardTime<.5f;
+            if(set)
+            {
+                var location=World(match.KickSpot);
+                var axis=(new Vector3(match.RestartSign*MatchModel.HalfLength,0,0)-location).normalized;
+                kickTarget=location+axis*4+Vector3.up*1.05f;
+                kickOffset=-axis*11+Vector3.up*2.7f+Vector3.Cross(axis,Vector3.up)*.65f;
+            }
+            setView=Mathf.MoveTowards(setView,set?1:0,dt*(set?1.9f:2.8f));
+            float framing=Mathf.SmoothStep(0,1,setView);
+            target=Vector3.Lerp(target,kickTarget,framing);
             float smoothTime=celebrating?.22f:match.CornerReady?.26f:.15f;
             if(dt<=0) { focus=target; followSpeed=Vector3.zero; }
             else focus=Vector3.SmoothDamp(focus,target,ref followSpeed,smoothTime,110,dt);
             float playFov=BroadcastFov+Mathf.Max(4f*longPass,2f*aerial);
             float desiredFov=Mathf.Lerp(match.CornerReady?56f:playFov,30f,cinematic);
             var desiredOffset=Vector3.Lerp(match.CornerReady?CornerOffset:BroadcastOffset,new Vector3(0,8,-12),cinematic);
+            desiredOffset=Vector3.Lerp(desiredOffset,kickOffset,framing);
+            desiredFov=Mathf.Lerp(desiredFov,40,framing);
             float blend=dt<=0?1:1-Mathf.Exp(-5*dt);
             broadcast.fieldOfView=Mathf.Lerp(broadcast.fieldOfView,desiredFov,blend);
             cameraOffset=Vector3.Lerp(cameraOffset,desiredOffset,blend);
@@ -173,10 +206,11 @@ namespace Footera
             broadcast.transform.LookAt(focus);
         }
 
-        void OnGUI() { if(match!=null) controls.Draw(match); }
+        void OnGUI() { if(match!=null) controls.Draw(match,broadcast); }
         void OnDestroy()
         {
             audio?.Dispose();
+            official?.Dispose();
             controls.Dispose();
             foreach(var player in players) player?.Dispose();
             art?.Dispose();

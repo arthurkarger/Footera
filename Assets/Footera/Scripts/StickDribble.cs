@@ -110,46 +110,4 @@ namespace Footera
             m.Ball=ClampField(m.Ball+m.BallVelocity*dt,BallRadius);
         }
     }
-
-    public struct TackleAttempt
-    {
-        const float Duration=.31f;
-        public Vector2 Direction;
-        public float Left, Recovery, ReadTime;
-        public int Carrier;
-        public bool Active => Left>0;
-        public float Extension => Reach(Duration-Left);
-
-        public void Begin(Footballer p,int owner,Vector2 direction,bool slide,float height)
-        {
-            Carrier=owner; Direction=Unit(direction,p.Facing); Left=Duration; Recovery=.70f;
-            ReadTime=0;
-            p.ContactDirection=Direction;
-            p.TacklePose=Duration;
-            p.Motion.Mark(slide?MotionKind.Slide:MotionKind.Tackle,p.Position+Direction*.96f,height);
-        }
-
-        public void Tick(float dt)
-        {
-            Left=Math.Max(0,Left-dt); Recovery=Math.Max(0,Recovery-dt);
-        }
-
-        public bool Hits(Footballer defender,Footballer runner,Vector2 previousBall,Vector2 ball,float dt)
-        {
-            float age=Duration-Left;
-            if(!Active || age<.145f || age>.28f) return false;
-            var toBall=ball-defender.Position;
-            float length=toBall.LengthSquared();
-            float along=length>.0001f?Bound(Vector2.Dot(runner.Position-defender.Position,toBall)/length,0,1):0;
-            if(along>.08f && along<.94f && Vector2.DistanceSquared(runner.Position,defender.Position+along*toBall)<.33f*.33f)
-                return false;
-            var start=defender.PreviousPosition+Direction*Reach(age-dt)-previousBall;
-            var end=defender.Position+Direction*Reach(age)-ball;
-            var swept=end-start;
-            float t=Bound(-Vector2.Dot(start,swept)/Math.Max(.00001f,swept.LengthSquared()),0,1);
-            return (start+swept*t).LengthSquared()<.32f*.32f;
-        }
-
-        static float Reach(float age) => .22f+.74f*Bound((age-.14f)/.115f,0,1);
-    }
 }

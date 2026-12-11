@@ -15,6 +15,7 @@ namespace Footera
 
         void ResetDelivery()
         {
+            dip=0;
             cushionedBy=-1;
             Crossing=false;
             bend=Vector2.Zero;
@@ -34,14 +35,18 @@ namespace Footera
             int sign=team==0?1:-1, side=Math.Sign(spot.Y);
             int taker=start+(side*sign>0?8:5);
             shortOption=start+(taker==start+8?5:8);
+            if(Players[taker].SentOff) taker=Nearest(team,spot,-1,true);
+            if(Players[shortOption].SentOff || taker==shortOption)
+                shortOption=Nearest(team,spot,taker,true);
             for(int slot=0;slot<11;slot++)
             {
                 var a=Players[start+slot];
                 var d=Players[opponents+slot];
                 var layout=CornerShape[start+slot==shortOption?8:slot];
-                a.Position=new Vector2(sign*(HalfLength-layout.X),side*layout.Y);
+                if(!a.SentOff) a.Position=new Vector2(sign*(HalfLength-layout.X),side*layout.Y);
                 if(start+slot==taker) a.Position=spot;
-                d.Position=a.Position+new Vector2(1.35f*sign,-.65f*side);
+                if(d.SentOff) continue;
+                d.Position=a.SentOff?new Vector2(sign*36,(slot-5)*2):a.Position+new Vector2(1.35f*sign,-.65f*side);
                 if(slot==0) d.Position=new Vector2(sign*(HalfLength-1.7f),side);
                 if(slot==1 || slot==2) d.Position=new Vector2(sign*(slot==1?32:25),side*(slot==1?-14:5));
                 if(start+slot==shortOption) d.Position=new Vector2(sign*42,side*26);
@@ -49,6 +54,7 @@ namespace Footera
             }
             foreach(var p in Players)
             {
+                if(p.SentOff) continue;
                 p.Velocity=Vector2.Zero;
                 p.PreviousPosition=p.Position;
                 p.Facing=Unit(spot-p.Position,new Vector2(0,-side));
@@ -56,6 +62,7 @@ namespace Footera
             }
             Players[taker].Facing=Unit(new Vector2(-sign*.28f,-side),-Vector2.UnitY*side);
             Restart(taker,"Escanteio");
+            exemptPasser=taker;
             CornerReady=true;
             cornerTime=0;
             if(team==1) Selected=Nearest(0,new Vector2(-43,side*4),-1,true);
@@ -79,7 +86,7 @@ namespace Footera
             for(int slot=5;slot<=10;slot++)
             {
                 int i=taker.Team*11+slot;
-                if(i==id || i==shortOption) continue;
+                if(Players[i].SentOff || i==id || i==shortOption) continue;
                 var runner=Players[i];
                 var marker=Players[(1-taker.Team)*11+slot];
                 float wave=(float)Math.Sin(Math.Max(0,cornerTime-.08f*(slot%4))*1.8f);
@@ -87,7 +94,7 @@ namespace Footera
                 var goal=new Vector2(sign*(HalfLength-start.X+wave*1.8f),side*(start.Y-wave*Math.Sign(start.Y)));
                 Approach(runner,goal,dt);
                 var mark=runner.Position+new Vector2(sign*1.05f,-side*.6f);
-                if(!cpu || marker!=Players[Selected] || input.Move.LengthSquared()<=.02f)
+                if(!marker.SentOff && (!cpu || marker!=Players[Selected] || input.Move.LengthSquared()<=.02f))
                     Approach(marker,mark,dt);
             }
             SeparatePlayers();
@@ -131,6 +138,7 @@ namespace Footera
             var line=target-Ball;
             for(int i=(1-team)*11;i<(2-team)*11;i++)
             {
+                if(Players[i].SentOff) continue;
                 var offset=Players[i].Position-Ball;
                 float t=Bound(Vector2.Dot(offset,line)/Math.Max(.01f,line.LengthSquared()),0,1);
                 if((offset-t*line).LengthSquared()<1.1f) return false;
@@ -155,7 +163,7 @@ namespace Footera
             for(int i=p.Team*11+1;i<(p.Team+1)*11;i++)
             {
                 var mate=Players[i];
-                if(i==id || (corner && i==shortOption) || Math.Abs(mate.Position.Y)>21 ||
+                if(mate.SentOff || i==id || (corner && i==shortOption) || Math.Abs(mate.Position.Y)>21 ||
                     mate.Position.X*sign<(early?19:27)) continue;
                 float travel=Bound(Vector2.Distance(Ball,mate.Position)/(low?24:20),.45f,2.1f);
                 var predicted=mate.Position+Limit(mate.Velocity*travel*.64f,5);
@@ -195,6 +203,7 @@ namespace Footera
                 p.KickPose=.28f;
             }
             p.Motion.Mark(motion,Ball,Height);
+            RecordPlay(id);
             Crossing=cross;
             passPoint=point;
             passDuration=t;

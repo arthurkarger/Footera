@@ -6,6 +6,9 @@ namespace Footera
     internal sealed class MatchControls
     {
         int stickFinger = -1, shotFinger = -1, sprintFinger = -1, protectFinger = -1;
+        int contactFinger=-1;
+        V2 contact;
+        Rect contactArea;
         float chargeStart;
         bool keyboardCharge, lowCharge;
         Vector2 stick;
@@ -23,6 +26,7 @@ namespace Footera
             safe = new Rect(screen.x, Screen.height-screen.yMax, screen.width, screen.height);
             scale = Mathf.Max(.1f,Mathf.Min(safe.width/860f,safe.height/440f));
             float w=safe.width/scale, h=safe.height/scale;
+            contactArea=new Rect(w-254,h-199,84,84);
             pad=new Rect(18,h-152,136,136);
             pass=new Rect(w-180,h-94,76,76);
             action=new Rect(w-88,h-131,80,80);
@@ -44,6 +48,8 @@ namespace Footera
                 model.ShotPowerPreview=0;
                 return new Commands();
             }
+            bool aiming=model.TakingKick && model.Attacking && model.Kick!=RestartType.Penalty;
+            if(!aiming) { contact=V2.Zero; contactFinger=-1; }
             var cmd = new Commands {
                 Pass=Input.GetKeyDown(KeyCode.Space),
                 Tackle=Input.GetKeyDown(KeyCode.K),
@@ -51,13 +57,14 @@ namespace Footera
                 Sprint=Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift),
                 Protect=Input.GetKey(KeyCode.L)
             };
-            bool possession=(model.Attacking || model.AerialChance) && model.State==Phase.Playing;
+            bool possession=(model.Attacking || model.AerialChance) && model.State==Phase.Playing &&
+                (!model.TakingKick || (model.Ready && !model.RunningUp));
             cmd.Through=Input.GetKeyDown(KeyCode.E);
             cmd.Lob=Input.GetKeyDown(KeyCode.R);
-            cmd.Pressure=Input.GetKey(KeyCode.K);
+            cmd.Pressure=Input.GetKey(KeyCode.K) || (!possession && cmd.Protect);
             if(Input.GetKeyDown(KeyCode.J)||Input.GetKeyDown(KeyCode.I))
             {
-                if(possession) { keyboardCharge=true; chargeStart=Time.unscaledTime; lowCharge=Input.GetKeyDown(KeyCode.I); }
+                if(possession) { cmd.Charge=true; keyboardCharge=true; chargeStart=Time.unscaledTime; lowCharge=Input.GetKeyDown(KeyCode.I); }
                 else cmd.Tackle=true;
             }
             if(keyboardCharge && !possession) keyboardCharge=false;
@@ -80,11 +87,12 @@ namespace Footera
                 if(touch.phase==TouchPhase.Began)
                 {
                     if(model.State==Phase.Finished && again.Contains(point)) replay=true;
+                    else if(aiming && contactArea.Contains(point)) contactFinger=touch.fingerId;
                     else if(pad.Contains(point) && stickFinger<0) stickFinger=touch.fingerId;
                     else if(pass.Contains(point)) { if(possession) cmd.Pass=true; else protectFinger=touch.fingerId; }
-                    else if(action.Contains(point))
+                    else if(action.Contains(point) && (!model.TakingKick || model.Ready))
                     {
-                        if(possession && shotFinger<0) { shotFinger=touch.fingerId; chargeStart=Time.unscaledTime; }
+                        if(possession && shotFinger<0) { cmd.Charge=true; shotFinger=touch.fingerId; chargeStart=Time.unscaledTime; }
                         else if(!possession) cmd.Tackle=true;
                     }
                     else if(sprint.Contains(point)) sprintFinger=touch.fingerId;
@@ -97,6 +105,11 @@ namespace Footera
                     }
                 }
                 bool ended=touch.phase==TouchPhase.Ended || touch.phase==TouchPhase.Canceled;
+                if(touch.fingerId==contactFinger)
+                {
+                    SetContact(point);
+                    if(ended) contactFinger=-1;
+                }
                 if(touch.fingerId==shotFinger && ended)
                 {
                     if(possession && touch.phase==TouchPhase.Ended)
@@ -121,7 +134,14 @@ namespace Footera
             cmd.Sprint |= sprintFinger>=0;
             cmd.Protect |= protectFinger>=0 && possession;
             cmd.Pressure |= protectFinger>=0 && !possession;
-            if(model.OnWing && cmd.Through && cmd.Protect)
+            if(aiming && !Application.isMobilePlatform && Input.GetMouseButton(0))
+            {
+                var mouse=Input.mousePosition;
+                var point=new Vector2(mouse.x-safe.x,Screen.height-mouse.y-safe.y)/scale;
+                if(contactArea.Contains(point)) SetContact(point);
+            }
+            cmd.Contact=contact;
+            if(!model.TakingKick && model.OnWing && cmd.Through && cmd.Protect)
             {
                 cmd.Through=false;
                 cmd.Lob=true;
@@ -141,11 +161,17 @@ namespace Footera
             return cmd;
         }
 
+        void SetContact(Vector2 point)
+        {
+            var offset=(point-contactArea.center)/42;
+            contact=MatchModel.Limit(new V2(offset.x,-offset.y),1);
+        }
+
         float Power() => Mathf.Clamp(.22f+(Time.unscaledTime-chargeStart)*.95f,.22f,1f);
 
         static bool Held(KeyCode a,KeyCode b) => Input.GetKey(a)||Input.GetKey(b);
 
-        public void Draw(MatchModel m)
+        public void Draw(MatchModel m,Camera camera)
         {
             if(Event.current.type!=EventType.Repaint) return;
             Layout();
@@ -179,6 +205,19 @@ namespace Footera
             Panel(new Rect(70,12,72,34),score,navy,18);
             Panel(new Rect(142,12,58,34),"COR",new Color(.72f,.20f,.14f),15);
             Panel(new Rect(200,12,74,34),clock,navy,16);
+            if(m.CardTime>0)
+            {
+                bool caution=m.DisplayCard==Sanction.Yellow;
+                Panel(new Rect(14,55,21,30),"",caution?Color.yellow:Color.red,12);
+                Panel(new Rect(37,55,147,30),m.Booked<11?(caution?"Azul · Amarelo":"Azul · Expulsão"):
+                    (caution?"Coral · Amarelo":"Coral · Expulsão"),navy,14);
+            }
+            if(m.Advantage) Panel(new Rect(w/2-65,16,130,32),"Vantagem",navy,16);
+            if(m.TakingKick)
+            {
+                Panel(new Rect(w/2-108,12,216,30),m.Ready?m.Notice:"Organizando cobrança",navy,15);
+                if(m.Attacking && m.Ready && !m.RunningUp) DrawAim(m,camera,navy);
+            }
             if(m.State!=Phase.Playing)
                 Panel(new Rect(w/2-115,m.State==Phase.Finished?h/2-44:18,230,40),m.Notice,navy,20);
             if(m.State==Phase.Finished)
@@ -191,15 +230,28 @@ namespace Footera
                 Panel(new Rect(center.x-25,center.y-25,50,50),"",new Color(1,1,1,.48f),15,true);
                 bool attack=m.Attacking || m.AerialChance;
                 bool corner=m.CornerReady && attack;
-                Panel(pass,corner?"Curto":attack?"Passe":"Pressão",navy,15,true);
-                Panel(action,corner?"Cruzar":attack?"Chute":"Desarme",navy,16,true);
+                bool penalty=m.Kick==RestartType.Penalty;
+                bool free=m.TakingKick && !penalty;
+                if(!penalty && (!free || attack)) Panel(pass,corner?"Curto":attack?"Passe":"Pressão",navy,15,true);
+                if(!m.DefendingPenalty && (!free || attack || m.WallCount>0))
+                    Panel(action,corner?"Cruzar":attack?"Chute":free?"Pular":sprintFinger>=0?"Carrinho":"Desarme",navy,16,true);
                 string contextual=corner || (m.OnWing && protectFinger>=0)?"Rasteiro":
                     m.OnWing && sprintFinger>=0?"Cruzar":"Enfiada";
-                Panel(swap,attack?contextual:"Trocar",navy,13,true);
-                Panel(sprint,"Correr",sprintFinger>=0?new Color(.15f,.45f,.65f):navy,14,true);
-                if(m.Attacking) Panel(protect,"Proteger",protectFinger>=0?new Color(.15f,.45f,.65f):navy,12,true);
+                if(!penalty && (!free || attack)) Panel(swap,free?"Cruzar":attack?contextual:"Trocar",navy,13,true);
+                if(!m.TakingKick)
+                {
+                    Panel(sprint,"Correr",sprintFinger>=0?new Color(.15f,.45f,.65f):navy,14,true);
+                    if(m.Attacking) Panel(protect,"Proteger",protectFinger>=0?new Color(.15f,.45f,.65f):navy,12,true);
+                }
+                if(m.TakingKick && attack && m.Ready && !m.RunningUp)
+                    Panel(new Rect(w/2-136,47,272,23),penalty?"Aperte Chute com o círculo pequeno":"Arraste o ponto vermelho para dar efeito",navy,12);
+                if(m.DefendingPenalty) Panel(new Rect(18,h-190,142,32),"Lado do mergulho",navy,14);
             }
             else Panel(new Rect(w/2-284,h-35,568,28),
+                m.DefendingPenalty?"A/D para escolher o mergulho · Centro para ficar":
+                m.Kick==RestartType.Penalty?"WASD mirar · Segure J com o círculo pequeno e solte para chutar":
+                m.TakingKick && !m.Attacking?"K para saltar com a barreira":
+                m.TakingKick?"WASD mirar · Mouse na bola para efeito · J chute · Espaço passe · R cruzar":
                 m.CornerReady && m.Attacking?"WASD mirar · Espaço curto · J segure e solte para cruzar · I rasteiro · Ctrl + J alto":
                 m.OnWing && m.Attacking?"R cruzar · L + R rasteiro · Ctrl + R alto · Espaço passe · J chute":
                 "WASD · Espaço passe · E enfiada · J chute · I rasteiro · K pressão · Shift correr · L proteger · Tab troca",navy,11);
@@ -209,6 +261,37 @@ namespace Footera
                 Panel(new Rect(w/2-63,h-64,126*m.ShotPowerPreview,7),"",Color.Lerp(new Color(.25f,.8f,.35f),new Color(1,.35f,.12f),m.ShotPowerPreview),12);
             }
             GUI.matrix=previous;
+        }
+
+        void DrawAim(MatchModel m,Camera camera,Color navy)
+        {
+            if(m.Kick==RestartType.Penalty)
+            {
+                var ball=camera.WorldToScreenPoint(new Vector3(m.KickSpot.X,m.Height,m.KickSpot.Y));
+                var center=new Vector2(ball.x-safe.x,Screen.height-ball.y-safe.y)/scale;
+                float radius=12+29*m.Precision;
+                var color=Color.Lerp(Color.green,Color.red,m.Precision);
+                for(int i=0;i<36;i++)
+                {
+                    float a=i*Mathf.PI/18;
+                    Panel(new Rect(center.x+radius*Mathf.Cos(a)-2,center.y+radius*Mathf.Sin(a)-2,4,4),"",color,10,true);
+                }
+                var aim=camera.WorldToScreenPoint(new Vector3(MatchModel.HalfLength,1.1f+1.14f*m.SetAim.Y,-3.45f*m.SetAim.X));
+                Panel(new Rect((aim.x-safe.x)/scale-5,(Screen.height-aim.y-safe.y)/scale-5,10,10),"",Color.white,10,true);
+                return;
+            }
+            Panel(contactArea,"",new Color(.94f,.95f,.96f,.86f),10,true);
+            var c=contactArea.center;
+            Panel(new Rect(c.x-36,c.y-1,72,2),"",navy,10);
+            Panel(new Rect(c.x-1,c.y-36,2,72),"",navy,10);
+            Panel(new Rect(c.x+contact.X*38-6,c.y-contact.Y*38-6,12,12),"",Color.red,10,true);
+            for(int i=1;i<=12;i++)
+            {
+                var point=m.Preview(i*.032f,m.ShotPowerPreview>0?m.ShotPowerPreview:.66f);
+                var screen=camera.WorldToScreenPoint(new Vector3(point.X,point.Y,point.Z));
+                if(screen.z<=0) continue;
+                Panel(new Rect((screen.x-safe.x)/scale-2,(Screen.height-screen.y-safe.y)/scale-2,5,5),"",Color.yellow,10,true);
+            }
         }
 
         void Panel(Rect r,string text,Color color,int size,bool round=false)

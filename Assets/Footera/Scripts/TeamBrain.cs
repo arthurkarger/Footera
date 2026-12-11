@@ -39,6 +39,7 @@ namespace Footera
             float best=float.PositiveInfinity;
             for(int i=team*11+1;i<(team+1)*11;i++)
             {
+                if(m.Players[i].SentOff) continue;
                 var p=m.Players[i];
                 var delta=intercept-p.Position;
                 float distance=delta.Length();
@@ -59,6 +60,7 @@ namespace Footera
             for(int i=team*11+1;i<(team+1)*11;i++)
             {
                 if(i==press)continue;
+                if(m.Players[i].SentOff) continue;
                 var p=m.Players[i];
                 float score=Vector2.Distance(p.Position,point)+(p.Slot>=9?3:0);
                 if(i==previousCover[team])score-=2;
@@ -76,6 +78,7 @@ namespace Footera
             float clearance=6;
             for(int j=(1-team)*11+1;j<(2-team)*11;j++)
             {
+                if(m.Players[j].SentOff) continue;
                 var p=m.Players[j];
                 float along=Vector2.Dot(p.Position-from,axis);
                 if(along<.8f || along>length+.8f)continue;
@@ -90,7 +93,7 @@ namespace Footera
         {
             float space=9;
             for(int j=(1-team)*11+1;j<(2-team)*11;j++)
-                space=Math.Min(space,Vector2.Distance(point,m.Players[j].Position));
+                if(!m.Players[j].SentOff) space=Math.Min(space,Vector2.Distance(point,m.Players[j].Position));
             return space;
         }
 
@@ -101,6 +104,7 @@ namespace Footera
             for(int j=team*11+1;j<(team+1)*11;j++)
             {
                 if(j==id)continue;
+                if(m.Players[j].SentOff) continue;
                 float distance=Vector2.Distance(point,m.Players[j].Position);
                 cost+=Math.Max(0,4.5f-distance)*.65f;
             }
@@ -174,6 +178,7 @@ namespace Footera
             for(int j=(1-p.Team)*11+1;j<(2-p.Team)*11;j++)
             {
                 if(j==carrier || claimed[j])continue;
+                if(m.Players[j].SentOff) continue;
                 var q=m.Players[j];
                 float distance=Vector2.Distance(q.Position,shape);
                 if(distance>20)continue;
@@ -249,6 +254,7 @@ namespace Footera
                 previousCover[team]=coveringPlayer;
                 for (int i = team * 11; i < team * 11 + 11; i++)
                 {
+                    if(m.Players[i].SentOff) continue;
                     var p = m.Players[i];
                     Vector2 target;
                     Role role=Role.Shape;
@@ -335,7 +341,7 @@ namespace Footera
                             int partner=team*11+(p.Slot==9?10:9);
                             float here=Math.Abs(p.Position.Y-carrier.Position.Y);
                             float there=Math.Abs(m.Players[partner].Position.Y-carrier.Position.Y);
-                            if (partner==carrierId || here<there || (here==there && p.Slot==9))
+                            if (m.Players[partner].SentOff || partner==carrierId || here<there || (here==there && p.Slot==9))
                             {
                                 var channel=ChannelRun(m,p,carrier,target);
                                 if(Vector2.DistanceSquared(channel,target)>.01f)
@@ -406,6 +412,7 @@ namespace Footera
             float occupiedSide=0;
             for(int j=(1-mate.Team)*11;j<(2-mate.Team)*11;j++)
             {
+                if(m.Players[j].SentOff) continue;
                 var rival=m.Players[j].Position-carrier.Position;
                 float along=Vector2.Dot(rival,axis);
                 if(along<1 || along>distance+1) continue;
@@ -429,6 +436,7 @@ namespace Footera
             Footballer left=null,right=null;
             for(int i=(1-runner.Team)*11+1;i<(2-runner.Team)*11;i++)
             {
+                if(m.Players[i].SentOff) continue;
                 var d=m.Players[i];
                 float depth=(d.Position.X-runner.Position.X)*runner.Attack;
                 if(depth < -1 || depth > 11) continue;
@@ -452,6 +460,7 @@ namespace Footera
             for (int i = p.Team * 11; i < p.Team * 11 + 11; i++)
             {
                 if (i == id) continue;
+                if(m.Players[i].SentOff) continue;
                 var mate = m.Players[i];
                 var delta = mate.Position - p.Position;
                 float range = delta.Length();
@@ -467,6 +476,7 @@ namespace Footera
                 score += Math.Min(pressure, 5) * .65f;
                 for (int j = (1 - p.Team) * 11; j < (2 - p.Team) * 11; j++)
                 {
+                    if(m.Players[j].SentOff) continue;
                     var rival = m.Players[j].Position - p.Position;
                     float along = Vector2.Dot(rival, unit);
                     if (along > .5f && along < range && (rival - along * unit).LengthSquared() < 1.6f)
@@ -511,6 +521,7 @@ namespace Footera
             for(int j=p.Team*11+1;j<(p.Team+1)*11;j++)
             {
                 if(j==id)continue;
+                if(m.Players[j].SentOff) continue;
                 var mate=m.Players[j];
                 var delta=mate.Position-p.Position;
                 float distance=delta.Length();

@@ -10,6 +10,7 @@ namespace Footera
         static readonly int Side=Animator.StringToHash("Side"), Forward=Animator.StringToHash("Forward"),
             Stride=Animator.StringToHash("Stride");
         public readonly Transform Root;
+        public Transform CardHand => bones[(int)Joint.RightHand];
         readonly Transform[] bones;
         readonly PlayableGraph graph;
         readonly AnimatorControllerPlayable gait;
@@ -58,6 +59,9 @@ namespace Footera
         static float Length(MotionKind k)
         {
             if(k==MotionKind.Celebrate) return MatchModel.CelebrationDuration;
+            if(k==MotionKind.Card) return 2.15f;
+            if(k==MotionKind.Advantage) return 1.4f;
+            if(k==MotionKind.Fall) return .84f;
             if(k==MotionKind.Miss) return 1.05f;
             if(k==MotionKind.Slide || k==MotionKind.Dive) return .66f;
             if(k==MotionKind.Punch || k==MotionKind.Parry || k==MotionKind.Catch) return .48f;
@@ -67,7 +71,7 @@ namespace Footera
 
         public void Sample(MatchModel match,int id,Vector3 position,Vector3 ball,Vector3 camera,float dt)
         {
-            var p=match.Players[id];
+            var p=id==22?match.Referee:match.Players[id];
             ballContact=ball;
             var motion=p.Motion;
             bool fresh=motion.Sequence!=sequence;
@@ -162,6 +166,12 @@ namespace Footera
             hips.localPosition+=Vector3.up*(jump.Height-.125f*compress);
             if(save && !overhead && action!=MotionKind.Catch)
                 hips.localPosition+=new Vector3(flank*.32f*extension,Mathf.Sin(Mathf.PI*t)*.075f,0);
+            if(action==MotionKind.Fall)
+            {
+                float fall=Mathf.SmoothStep(0,1,t*4)*(1-Mathf.SmoothStep(0,1,(t-.54f)*2.2f));
+                hips.localPosition-=Vector3.up*(fall*.67f);
+                hips.localRotation*=Quaternion.Euler(67*fall,0,flank*32*fall);
+            }
             var chest=bones[1];
             chest.localRotation*=Quaternion.Euler(lean+keeper*9+prep*7+carry*(3+speed*.45f),turn-prep*flank*19,turn*.45f);
             if(carry>0 && p.Dribble.Shield>0)
@@ -204,6 +214,15 @@ namespace Footera
                 float spread=liftWeight*52+compress*20+(heading || action==MotionKind.Chest?24*fade:0);
                 bones[arm].localRotation*=Quaternion.Euler(-liftWeight*26,0,sign*spread);
                 bones[arm+1].localRotation*=Quaternion.Euler(-liftWeight*32,0,0);
+                bool indirect=id==22 && match.IndirectSignal && f==1 && match.CardTime<=0;
+                if(indirect || (action==MotionKind.Card && f==1) || action==MotionKind.Advantage)
+                {
+                    float raise=indirect?1:Mathf.SmoothStep(0,1,t*7)*(1-Mathf.SmoothStep(0,1,(t-.83f)*6));
+                    bones[arm].localRotation=Quaternion.Slerp(bones[arm].localRotation,
+                        Quaternion.Euler(indirect || action==MotionKind.Card?-165:-87,0,sign*14),raise);
+                    bones[arm+1].localRotation=Quaternion.Slerp(bones[arm+1].localRotation,Quaternion.identity,raise);
+                }
+                if(action==MotionKind.Fall) bones[arm].localRotation*=Quaternion.Euler(-85*fade,0,sign*28*fade);
                 if(action==MotionKind.Celebrate || action==MotionKind.Miss)
                 {
                     float lift=action==MotionKind.Celebrate
