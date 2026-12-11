@@ -67,14 +67,14 @@ namespace Footera
                 {
                     if(model.State==Phase.Finished && again.Contains(point)) replay=true;
                     else if(pad.Contains(point) && stickFinger<0) stickFinger=touch.fingerId;
-                    else if(pass.Contains(point)) { if(possession) cmd.Pass=true; else cmd.Switch=true; }
+                    else if(pass.Contains(point)) { if(possession) cmd.Pass=true; else protectFinger=touch.fingerId; }
                     else if(action.Contains(point))
                     {
                         if(possession && shotFinger<0) { shotFinger=touch.fingerId; chargeStart=Time.unscaledTime; }
                         else if(!possession) cmd.Tackle=true;
                     }
                     else if(sprint.Contains(point)) sprintFinger=touch.fingerId;
-                    else if(protect.Contains(point)) protectFinger=touch.fingerId;
+                    else if(protect.Contains(point) && possession) protectFinger=touch.fingerId;
                     else if(swap.Contains(point)) { if(possession) cmd.Through=true; else cmd.Switch=true; }
                 }
                 bool ended=touch.phase==TouchPhase.Ended || touch.phase==TouchPhase.Canceled;
@@ -154,11 +154,11 @@ namespace Footera
                 Panel(pad,"",new Color(.04f,.08f,.10f,.46f),15,true);
                 var center=pad.center+stick*pad.width*.36f;
                 Panel(new Rect(center.x-25,center.y-25,50,50),"",new Color(1,1,1,.48f),15,true);
-                Panel(pass,m.Attacking?"Passe":"Trocar",navy,16,true);
+                Panel(pass,m.Attacking?"Passe":"Pressão",navy,15,true);
                 Panel(action,m.Attacking?"Chute":"Desarme",navy,16,true);
                 Panel(swap,m.Attacking?"Enfiada":"Trocar",navy,13,true);
                 Panel(sprint,"Correr",sprintFinger>=0?new Color(.15f,.45f,.65f):navy,14,true);
-                Panel(protect,m.Attacking?"Proteger":"Pressão",protectFinger>=0?new Color(.15f,.45f,.65f):navy,12,true);
+                if(m.Attacking) Panel(protect,"Proteger",protectFinger>=0?new Color(.15f,.45f,.65f):navy,12,true);
             }
             else Panel(new Rect(w/2-284,h-35,568,28),
                 "WASD · Espaço passe · E enfiada · J chute · I rasteiro · K pressão · Shift correr · L proteger · Tab troca",navy,11);

@@ -20,7 +20,6 @@ namespace Footera
         readonly V2[] previousPositions=new V2[22];
         V2 previousBall;
         float previousHeight;
-        int previousOwner;
         Phase previousState;
         Commands pending;
         const float Tick=1f/60f;
@@ -87,7 +86,7 @@ namespace Footera
         void Capture()
         {
             for(int i=0;i<22;i++) previousPositions[i]=match.Players[i].Position;
-            previousBall=match.Ball; previousHeight=match.Height; previousOwner=match.Owner; previousState=match.State;
+            previousBall=match.Ball; previousHeight=match.Height; previousState=match.State;
         }
 
         static Vector3 World(V2 p,float y=0) => new Vector3(p.X,y,p.Y);

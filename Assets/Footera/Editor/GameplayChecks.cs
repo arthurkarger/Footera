@@ -1,5 +1,5 @@
 using System;
-using System.Numerics;
+using Vector2 = System.Numerics.Vector2;
 using UnityEditor;
 using UnityEngine;
 
