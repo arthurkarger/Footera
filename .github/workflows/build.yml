@@ -23,6 +23,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Configure updateable APK
+        if: inputs.target == 'Android'
+        id: apk_version
+        shell: bash
+        env:
+          FOOTERA_SIGNING: ${{ secrets.FOOTERA_SIGNING }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$FOOTERA_SIGNING" ]]; then
+            echo "::error::Configure FOOTERA_SIGNING in repository Actions secrets before building an updateable APK."
+            exit 1
+          fi
+          code=$(( $(date +%s) / 60 ))
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Android versionCode: $code" >> "$GITHUB_STEP_SUMMARY"
       - name: Check Unity activation
         shell: bash
         env:
@@ -49,6 +64,7 @@ jobs:
           buildName: Footera
           versioning: None
           androidExportType: androidPackage
+          customParameters: ${{ inputs.target == 'Android' && format('-footeraVersionCode {0}', steps.apk_version.outputs.code) || '' }}
       - name: Verify build files
         shell: bash
         env:
@@ -56,8 +72,26 @@ jobs:
         run: |
           if [[ "$TARGET" == Android ]]; then ext=apk; else ext=exe; fi
           find build -type f -name "*.$ext" -size +0c | grep -q .
+      - name: Sign and verify updateable APK
+        if: inputs.target == 'Android'
+        shell: bash
+        env:
+          FOOTERA_SIGNING: ${{ secrets.FOOTERA_SIGNING }}
+        run: |
+          set -euo pipefail
+          sudo chown -R "$(id -u):$(id -g)" build/Android
+          mapfile -t apks < <(find build/Android -type f -name '*.apk' -size +0c)
+          test "${#apks[@]}" -eq 1
+          bash ci/sign-apk.sh "${apks[0]}" apk-output/Footera.apk
       - uses: actions/upload-artifact@v4
+        if: inputs.target == 'Android'
         with:
-          name: Footera-${{ inputs.target }}
+          name: Footera-Android
+          path: apk-output/Footera.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: inputs.target == 'StandaloneWindows64'
+        with:
+          name: Footera-StandaloneWindows64
           path: build/
           if-no-files-found: error

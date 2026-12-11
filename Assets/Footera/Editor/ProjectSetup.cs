@@ -83,6 +83,19 @@ namespace Footera.Editor
                 throw new InvalidOperationException("Unsupported target: "+target);
             string path=i>=0 && i+1<args.Length?args[i+1]:
                 (target==BuildTarget.Android?"build/Android/Footera.apk":"build/StandaloneWindows64/Footera.exe");
+            if(target==BuildTarget.Android)
+            {
+                // CI supplies a monotonically increasing UTC-minute build code.
+                // Equal codes on retries are acceptable to Android; never lower the installed code.
+                int versionIndex=Array.IndexOf(args,"-footeraVersionCode");
+                if(versionIndex>=0)
+                {
+                    if(versionIndex+1>=args.Length || !int.TryParse(args[versionIndex+1],out int code) ||
+                        code<3 || code>2100000000)
+                        throw new InvalidOperationException("Invalid Footera Android version code.");
+                    PlayerSettings.Android.bundleVersionCode=code;
+                }
+            }
             if(target==BuildTarget.Android && !path.EndsWith(".apk",StringComparison.OrdinalIgnoreCase)) path=Path.Combine(path,"Footera.apk");
             if(target==BuildTarget.StandaloneWindows64 && !path.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)) path=Path.Combine(path,"Footera.exe");
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
