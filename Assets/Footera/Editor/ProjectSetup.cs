@@ -20,6 +20,7 @@ namespace Footera.Editor
             if (!Application.isBatchMode)
                 EditorApplication.delayCall += () =>
                 {
+                    PlayerAnimationAssets.Ensure();
                     if (GraphicsSettings.defaultRenderPipeline == null && !EditorApplication.isPlayingOrWillChangePlaymode)
                         Initialize();
                 };
@@ -28,6 +29,7 @@ namespace Footera.Editor
         [MenuItem("Footera/Initialize project")]
         public static void Initialize()
         {
+            PlayerAnimationAssets.Ensure();
             if (!AssetDatabase.IsValidFolder(Root + "/Settings"))
                 AssetDatabase.CreateFolder(Root, "Settings");
             var pipeline = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(PipelinePath);
@@ -71,6 +73,7 @@ namespace Footera.Editor
 
         public static void Build()
         {
+            PlayerAnimationChecks.Run();
             GameplayChecks.Run();
             Initialize();
             var args=Environment.GetCommandLineArgs();

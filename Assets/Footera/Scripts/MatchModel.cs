@@ -16,6 +16,7 @@ namespace Footera
     {
         public Vector2 Position, Facing, Velocity, Anchor;
         public int Team, Slot;
+        public PlayerMotion Motion;
         public float KickPose, ReceivePose, TacklePose, SavePose;
         public Vector2 ContactDirection, PreviousPosition;
         public int Attack => Team == 0 ? 1 : -1;
@@ -170,6 +171,7 @@ namespace Footera
             if (!Attacking && input.Tackle && tackleCooldown <= 0)
             {
                 tackleCooldown = .48f;
+                Players[Selected].Motion.Mark(input.Sprint ? MotionKind.Slide : MotionKind.Tackle,Ball,Height);
                 Players[Selected].TacklePose = .26f;
                 Players[Selected].ContactDirection = Unit(Ball - Players[Selected].Position, Players[Selected].Facing);
             }
@@ -219,6 +221,7 @@ namespace Footera
                         float lateral = Ball.Y + BallVelocity.Y * arrival - p.Position.Y;
                         diveDirection = new Vector2(0, Bound(lateral / 1.35f, -1, 1));
                         p.ContactDirection = diveDirection;
+                        p.Motion.Mark(MotionKind.Dive,new Vector2(p.Position.X,Ball.Y+BallVelocity.Y*arrival),Height);
                         p.SavePose = diveLeft;
                     }
                     if (diveLeft > 0) { direction = diveDirection; diveLeft -= dt; }
@@ -280,6 +283,7 @@ namespace Footera
             var relative = BallVelocity-p.Velocity;
             if (carryPhase <= 0 || Vector2.DistanceSquared(Ball,foot) > .22f || receiveTime>0)
             {
+                if(carryPhase<=0 && speed>.4f && receiveTime<=0) p.Motion.Mark(MotionKind.Touch,Ball,Height);
                 carryPhase = .10f + stride*.055f;
                 relative = Limit((foot-Ball)*9,5) + p.Facing*(stride*.75f);
             }
@@ -301,6 +305,8 @@ namespace Footera
             if (toBall.LengthSquared() > reach * reach) return;
             if (p.Slot != 0 && Vector2.Dot(p.Facing, Unit(toBall, p.Facing)) < (manual ? -.25f : .25f)) return;
             if (!manual && p.Slot != 0 && possessionTime < .48f) return;
+            carrier.Motion.Mark(MotionKind.Bump,Ball,Height);
+            if(!manual) p.Motion.Mark(MotionKind.Tackle,Ball,Height);
             p.TacklePose = .24f;
             p.ContactDirection = Unit(toBall, p.Facing);
             if (manual || p.Slot == 0) Control(id);
@@ -343,6 +349,7 @@ namespace Footera
                 bool blindsided = passing && p.Team != LastTouch && p.Slot != 0 &&
                     Vector2.Dot(p.Facing,Unit(-BallVelocity,p.Facing)) < -.35f && BallVelocity.LengthSquared() > 144;
                 Ball = Vector2.Lerp(previous,Ball,fraction);
+                float impactHeight=oldHeight+(Height-oldHeight)*fraction;
                 p.ContactDirection = Unit(Ball - p.Position,p.Facing);
                 bool fastShot = BallMode == BallState.Shot && BallVelocity.LengthSquared() > 225;
                 bool bodyHit = !passing && Height > 1 && p.Slot != 0;
@@ -358,6 +365,7 @@ namespace Footera
                         p.TacklePose = .22f;
                         BallVelocity = BallVelocity*.65f + new Vector2(p.Attack,Math.Sign(p.Position.Y)) * 2;
                     }
+                    p.Motion.Mark(p.Slot==0 ? MotionKind.Parry : MotionKind.Block,Ball,impactHeight);
                     LastTouch = p.Team;
                     kicker = contact;
                     reclaimDelay = .18f;
@@ -367,8 +375,13 @@ namespace Footera
                 }
                 p.ReceivePose = .23f;
                 bool firstTime = contact == bufferPlayer && bufferedAction == 3;
+                p.Motion.Mark(p.Slot==0 ? MotionKind.Catch : p.Team!=LastTouch ? MotionKind.Intercept : MotionKind.Receive,Ball,impactHeight);
                 Control(contact);
-                if (firstTime) Shoot(contact,bufferedAim,bufferedPower,bufferedLow,bufferedFinesse,bufferedChip);
+                if (firstTime)
+                {
+                    Shoot(contact,bufferedAim,bufferedPower,bufferedLow,bufferedFinesse,bufferedChip);
+                    p.Motion.Mark(impactHeight>.50f ? MotionKind.Volley : MotionKind.FirstShot,Ball,impactHeight);
+                }
                 return;
             }
             if ((passing && passElapsed > passDuration + .18f) ||
@@ -399,11 +412,14 @@ namespace Footera
                 if (Math.Abs(z) < GoalHalf - BallRadius && crossingHeight < 2.44f - BallRadius)
                 {
                     int scoring = end > 0 ? 0 : 1;
+                    foreach(var player in Players)
+                        player.Motion.Mark(player.Team==scoring?MotionKind.Celebrate:MotionKind.Miss,Ball,Height);
                     Goals[scoring]++;
                     Kickoff(1 - scoring, scoring == 0 ? "Gol do Azul!" : "Gol do Coral!");
                 }
                 else
                 {
+                    if(BallMode==BallState.Shot && kicker>=0) Players[kicker].Motion.Mark(MotionKind.Miss,Ball,Height);
                     int defending = end > 0 ? 1 : 0;
                     bool corner = LastTouch == defending;
                     int team = corner ? 1 - defending : defending;
@@ -526,6 +542,9 @@ namespace Footera
             passElapsed = FlightTime = 0;
             p.Facing = Unit(passPoint-Ball,p.Facing);
             p.ContactDirection = p.Facing;
+            var passMotion=loft ? (Math.Abs(p.Position.Y)>17 && Math.Abs(passPoint.Y)<14 ? MotionKind.Cross : MotionKind.Loft)
+                : through ? MotionKind.Through : p.ReceivePose>.09f ? MotionKind.FirstPass : MotionKind.Pass;
+            p.Motion.Mark(passMotion,Ball,Height);
             p.KickPose = .28f;
             float drag = loft ? MatchTuning.AirDrag : MatchTuning.RollDrag;
             BallVelocity = p.Facing * (distance/passDuration + .5f*drag*passDuration);
@@ -554,6 +573,7 @@ namespace Footera
             verticalSpeed = strike.Lift;
             p.Facing = Unit(BallVelocity,p.Facing);
             p.ContactDirection = p.Facing;
+            p.Motion.Mark(chip?MotionKind.Chip:low?MotionKind.Low:finesse?MotionKind.Inside:MotionKind.Drive,Ball,Height);
             p.KickPose = .28f;
             brain.Reset();
             FlightTime = diveLeft = 0;

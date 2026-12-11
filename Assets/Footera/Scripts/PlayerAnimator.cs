@@ -1,0 +1,259 @@
+using UnityEngine;
+using UnityEngine.Animations;
+using UnityEngine.Playables;
+using UnityEngine.Rendering;
+
+namespace Footera
+{
+    internal sealed class PlayerAnimator
+    {
+        static readonly int Side=Animator.StringToHash("Side"), Forward=Animator.StringToHash("Forward"),
+            Stride=Animator.StringToHash("Stride");
+        public readonly Transform Root;
+        readonly Transform[] bones;
+        readonly PlayableGraph graph;
+        readonly AnimatorControllerPlayable gait;
+        readonly Vector3[] plant=new Vector3[2], liftOff=new Vector3[2];
+        readonly bool[] supporting=new bool[2];
+        readonly Quaternion[] outgoing=new Quaternion[PlayerSkeleton.Count];
+        float phase,elapsed,age,duration,blendAge=1,prep,lean,turn;
+        Vector3 previous,velocity,contact,supportAtImpact,impactOrigin;
+        float breath;
+        uint sequence;
+        MotionKind action;
+        int activeFoot;
+        bool initialized;
+
+        public PlayerAnimator(string name,Transform parent,Mesh mesh,Material material,RuntimeAnimatorController controller,int id)
+        {
+            Root=new GameObject(name).transform;
+            Root.SetParent(parent,false);
+            bones=PlayerSkeleton.Create(Root);
+            var renderer=Root.gameObject.AddComponent<SkinnedMeshRenderer>();
+            renderer.sharedMesh=mesh;
+            renderer.bones=bones;
+            renderer.rootBone=bones[0];
+            renderer.sharedMaterial=material;
+            renderer.quality=SkinQuality.Bone1;
+            renderer.shadowCastingMode=ShadowCastingMode.Off;
+            renderer.receiveShadows=false;
+            renderer.localBounds=new Bounds(new Vector3(0,0,0),new Vector3(3.7f,4.5f,3.7f));
+            var animator=Root.gameObject.AddComponent<Animator>();
+            animator.applyRootMotion=false;
+            animator.cullingMode=AnimatorCullingMode.AlwaysAnimate;
+            graph=PlayableGraph.Create(name);
+            graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
+            gait=AnimatorControllerPlayable.Create(graph,controller);
+            var output=AnimationPlayableOutput.Create(graph,"Skeleton",animator);
+            output.SetSourcePlayable(gait);
+            graph.Play();
+            phase=(id*.37f)%1; breath=id*.83f;
+        }
+
+        static Vector3 World(System.Numerics.Vector2 p,float h=0) => new Vector3(p.X,h,p.Y);
+        static bool Kick(MotionKind k) => k>=MotionKind.Pass && k<=MotionKind.FirstShot;
+        static bool Strike(MotionKind k) => k>=MotionKind.Drive && k<=MotionKind.FirstShot;
+        static float Length(MotionKind k)
+        {
+            if(k==MotionKind.Celebrate || k==MotionKind.Miss) return 1.05f;
+            if(k==MotionKind.Slide || k==MotionKind.Dive) return .66f;
+            if(k==MotionKind.Parry || k==MotionKind.Catch) return .48f;
+            if(k==MotionKind.Touch) return .14f;
+            return Strike(k)?.44f:.32f;
+        }
+
+        public void Sample(MatchModel match,int id,Vector3 position,Vector3 ball,Vector3 camera,float dt)
+        {
+            var p=match.Players[id];
+            var motion=p.Motion;
+            bool fresh=motion.Sequence!=sequence;
+            var travel=position-previous;
+            bool reset=!initialized || travel.sqrMagnitude>4;
+            if(reset) { travel=Vector3.zero; initialized=true; }
+            previous=position;
+            var v=match.State==Phase.Playing?World(p.Velocity):Vector3.zero;
+            float speed=v.magnitude;
+            var facing=World(p.Facing);
+            var sight=ball-position; sight.y=0;
+            bool tracking=p.Slot==0 || (match.Owner!=id && sight.sqrMagnitude<45 && (speed<5.4f || (sight.sqrMagnitude<22 && Vector3.Dot(v,sight)<0)));
+            if(tracking && sight.sqrMagnitude>.05f) facing=sight.normalized;
+            var rotation=Quaternion.LookRotation(facing);
+            float yaw=Mathf.DeltaAngle(Root.eulerAngles.y,rotation.eulerAngles.y);
+            Root.SetPositionAndRotation(position,reset?rotation:Quaternion.RotateTowards(Root.rotation,rotation,dt*510));
+            phase=Mathf.Repeat(phase+travel.magnitude/StrideMath.Length(speed),1);
+            breath+=dt*3.6f;
+            if(reset)
+            {
+                for(int f=0;f<2;f++) plant[f]=liftOff[f]=Ground(Root.TransformPoint(new Vector3(f==0?-.16f:.16f,.1f,0)));
+                if(!fresh) action=MotionKind.None;
+            }
+            float accel=dt>.0001f?Vector3.Dot(v-velocity,Root.forward)/dt:0;
+            velocity=v;
+            float smooth=1-Mathf.Exp(-12*dt);
+            lean=Mathf.Lerp(lean,Mathf.Clamp(accel*.24f,-11,12),smooth);
+            turn=Mathf.Lerp(turn,Mathf.Clamp(yaw*.32f,-14,14),smooth);
+            bool incoming=match.IntendedReceiver==id && match.PassTimeLeft<.25f;
+            float winding=match.Owner==id?match.ShotPowerPreview:0;
+            prep=Mathf.MoveTowards(prep,Mathf.Max(winding,incoming?.32f:0),dt*7);
+            age+=dt; blendAge+=dt;
+            if(fresh)
+            {
+                sequence=motion.Sequence;
+                if(motion.Kind!=MotionKind.Touch || age>=duration || action==MotionKind.Touch)
+                {
+                    for(int i=0;i<bones.Length;i++) outgoing[i]=bones[i].localRotation;
+                    blendAge=0;
+                    age=0; action=motion.Kind; duration=Length(action);
+                    contact=World(motion.Point,motion.Height);
+                    var local=Root.InverseTransformPoint(contact);
+                    impactOrigin=position;
+                    if(prep<.25f || !Kick(action)) activeFoot=Mathf.Abs(local.x)>.11f?(local.x<0?0:1):(phase<.5f?1:0);
+                    supportAtImpact=Ground(bones[activeFoot==0?8:5].position);
+                }
+            }
+            bool close=id==match.Selected || (ball-position).sqrMagnitude<115 || age<duration;
+            float distance=(camera-position).sqrMagnitude;
+            float interval=close?0:distance>3000?1f/15:1f/30;
+            elapsed+=dt;
+            if(!reset && !fresh && elapsed<interval) return;
+            var localVelocity=Root.InverseTransformDirection(v);
+            gait.SetFloat(Side,localVelocity.x); gait.SetFloat(Forward,localVelocity.z); gait.SetFloat(Stride,phase);
+            graph.Evaluate(elapsed); elapsed=0;
+
+            float t=duration>0?Mathf.Clamp01(age/duration):1;
+            float fade=1-Mathf.SmoothStep(0,1,t);
+            bool save=action==MotionKind.Dive || action==MotionKind.Parry || action==MotionKind.Catch;
+            float extension=action==MotionKind.Dive ? Mathf.SmoothStep(0,1,t/.30f)*fade : fade;
+            float low=action==MotionKind.Slide?.54f:save ? (action==MotionKind.Catch ?
+                .36f*Mathf.Clamp01(1.1f-contact.y):.42f):0;
+            float keeper=p.Slot==0 && sight.sqrMagnitude<420?1:0;
+            float flank=activeFoot==0?-1:1;
+            float carry=match.Owner==id?1:0;
+            float crouch=.095f*keeper+.045f*prep+low*extension + .025f*carry
+                + StrideMath.HipDrop(speed) + .009f*(1+Mathf.Sin(breath));
+            var hips=bones[0];
+            hips.localPosition=PlayerSkeleton.Bind[0]+new Vector3(0,-crouch-.026f*Mathf.Abs(Mathf.Sin(phase*Mathf.PI*2))*Mathf.Clamp01(speed/3),0);
+            if(save && action!=MotionKind.Catch)
+                hips.localPosition+=new Vector3(flank*.32f*extension,Mathf.Sin(Mathf.PI*t)*.075f,0);
+            var chest=bones[1];
+            chest.localRotation*=Quaternion.Euler(lean+keeper*9+prep*7+carry*(3+speed*.45f),turn-prep*flank*19,turn*.45f);
+            var look=Root.InverseTransformDirection(ball-bones[2].position);
+            bones[2].localRotation*=Quaternion.Euler(Mathf.Clamp(-Mathf.Atan2(look.y,new Vector2(look.x,look.z).magnitude)*Mathf.Rad2Deg,-18,21),
+                Mathf.Clamp(Mathf.Atan2(look.x,look.z)*Mathf.Rad2Deg,-45,45),0);
+            if(fade>0)
+            {
+                if(action==MotionKind.Cross || action==MotionKind.Inside)
+                    hips.localRotation*=Quaternion.Euler(0,flank*22*fade,flank*8*fade);
+                if(action==MotionKind.Volley) hips.localRotation*=Quaternion.Euler(-15*fade,0,flank*24*fade);
+                if(action==MotionKind.Receive || action==MotionKind.Intercept)
+                    chest.localRotation*=Quaternion.Euler(9*fade,flank*16*fade,0);
+                if(Kick(action)) chest.localRotation*=Quaternion.Euler(11*fade,flank*(Strike(action)?32:19)*fade,-flank*9*fade);
+                if(save)
+                {
+                    hips.localRotation*=Quaternion.Euler(13*extension,0,-flank*(action==MotionKind.Catch?8:67)*extension);
+                    if(action==MotionKind.Catch) chest.localRotation*=Quaternion.Euler(32*fade*Mathf.Clamp01(1.2f-contact.y),0,0);
+                }
+                if(action==MotionKind.Slide || action==MotionKind.Bump)
+                    hips.localRotation*=Quaternion.Euler((action==MotionKind.Slide?-53:-16)*fade,0,flank*16*fade);
+            }
+            for(int f=0;f<2;f++)
+            {
+                int arm=9+3*f;
+                float sign=f==0?-1:1;
+                bones[arm].localRotation*=Quaternion.Euler(-keeper*26,0,sign*(keeper*14+prep*18));
+                if(action==MotionKind.Celebrate || action==MotionKind.Miss)
+                {
+                    float lift=Mathf.Sin(Mathf.PI*Mathf.Pow(t,.72f));
+                    bones[arm].localRotation*=Quaternion.Euler(-26*lift,0,sign*(action==MotionKind.Celebrate?139:100)*lift);
+                    bones[arm+1].localRotation*=Quaternion.Euler(-(action==MotionKind.Miss?92:25)*lift,0,0);
+                }
+                else if(Kick(action) || action==MotionKind.Block)
+                    bones[arm].localRotation*=Quaternion.Euler(-sign*flank*18*fade,0,sign*35*fade);
+            }
+            if(blendAge<.075f)
+                for(int i=0;i<bones.Length;i++) bones[i].localRotation=Quaternion.Slerp(outgoing[i],bones[i].localRotation,.35f+.65f*blendAge/.075f);
+            if(save && fade>0)
+                for(int f=0;f<2;f++)
+                {
+                    int arm=9+3*f;
+                    Vector3 reach=contact+Root.right*(f==0?-.12f:.12f);
+                    if(action==MotionKind.Catch)
+                        reach=Vector3.Lerp(reach,chest.position+Root.forward*.21f+Root.right*(f==0?-.13f:.13f),Mathf.SmoothStep(0,1,t*2));
+                    Solve(bones[arm],bones[arm+1],bones[arm+2],Vector3.Lerp(bones[arm+2].position,reach,extension),-Root.forward+Root.right*(f==0?-1:1));
+                }
+            if(!close && distance>3000) return;
+            for(int f=0;f<2;f++) Foot(f,v,speed,flank,fade,t,reset);
+        }
+
+        static Vector3 Ground(Vector3 p) { p.y=.105f; return p; }
+
+        void Foot(int f,Vector3 v,float speed,float flank,float fade,float t,bool reset)
+        {
+            int hip=3+3*f;
+            float cycle=Mathf.Repeat(phase+f*.5f,1);
+            float duty=StrideMath.Duty(speed);
+            var stance=Ground(Root.TransformPoint(new Vector3(f==0?-.16f:.16f,.015f)));
+            bool onGround=cycle<duty || speed<.25f;
+            Vector3 lead=v.normalized*StrideMath.Lead(speed);
+            if(reset || (onGround && !supporting[f])) plant[f]=stance+lead;
+            if(!onGround && supporting[f]) liftOff[f]=plant[f];
+            supporting[f]=onGround;
+            Vector3 target=plant[f];
+            if(!onGround)
+            {
+                float swing=(cycle-duty)/(1-duty);
+                target=Vector3.Lerp(liftOff[f],stance+lead,Mathf.SmoothStep(0,1,swing));
+                target.y+=Mathf.Sin(swing*Mathf.PI)*Mathf.Lerp(.06f,.28f,speed/9.5f);
+            }
+            if(speed<.25f && (plant[f]-stance).sqrMagnitude>.055f)
+                target=plant[f]=Vector3.MoveTowards(plant[f],stance,.065f);
+            if(prep>0 && f==activeFoot) target+=(-Root.forward*.28f+Vector3.up*.16f)*prep;
+            bool reaching=Kick(action)||action==MotionKind.Receive||action==MotionKind.Intercept||
+                action==MotionKind.Tackle||action==MotionKind.Slide||action==MotionKind.Block||action==MotionKind.Touch;
+            if(reaching && fade>0)
+            {
+                if(f!=activeFoot) target=Vector3.Lerp(target,supportAtImpact,fade);
+                else
+                {
+                    // Ankle is behind the toe; the toe meets the near surface of the ball.
+                    var toward=contact-Root.position; toward.y=0; toward=toward.normalized;
+                    Vector3 impact=contact-toward*.39f;
+                    impact.y=Mathf.Max(.105f,contact.y-.085f);
+                    float follow=Mathf.Sin(Mathf.Min(1,t*2)*Mathf.PI*.5f);
+                    if(Kick(action))
+                    {
+                        float height=action==MotionKind.Low?.09f:action==MotionKind.Chip?.37f:
+                            action==MotionKind.Cross || action==MotionKind.Loft?.34f:Strike(action)?.49f:.20f;
+                        impact+=(Root.position-impactOrigin)*follow;
+                        impact+=(toward*.27f+Vector3.up*height)*follow;
+                    }
+                    else if(action==MotionKind.Receive || action==MotionKind.Intercept)
+                        impact-=toward*.24f*follow;
+                    target=Vector3.Lerp(target,impact,fade);
+                }
+            }
+            Solve(bones[hip],bones[hip+1],bones[hip+2],target,Root.forward+Root.right*(f==0?-.13f:.13f));
+            float open=(action==MotionKind.Inside || action==MotionKind.Pass || action==MotionKind.FirstPass)?38:
+                action==MotionKind.Cross?25:action==MotionKind.Through?12:0;
+            bones[hip+2].rotation=Root.rotation*Quaternion.Euler(-8*Mathf.Sin(cycle*Mathf.PI*2)*Mathf.Clamp01(speed/4),
+                f==activeFoot?flank*open*fade:0,0);
+        }
+
+        // Two-link analytic IK, shared by knees and elbows. Preserve lengths at unreachable targets.
+        internal static void Solve(Transform upper,Transform lower,Transform end,Vector3 target,Vector3 pole)
+        {
+            Vector3 delta=target-upper.position;
+            float a=lower.localPosition.magnitude,b=end.localPosition.magnitude;
+            if(delta.sqrMagnitude<.000001f) return;
+            Vector3 axis=delta.normalized;
+            StrideMath.Knee(a,b,delta.magnitude,out float d,out float along,out float radius);
+            Vector3 bend=Vector3.ProjectOnPlane(pole,axis);
+            if(bend.sqrMagnitude<.00001f) bend=Vector3.ProjectOnPlane(Vector3.up,axis);
+            Vector3 elbow=upper.position+along*axis+radius*bend.normalized;
+            upper.rotation=Quaternion.FromToRotation(lower.position-upper.position,elbow-upper.position)*upper.rotation;
+            lower.rotation=Quaternion.FromToRotation(end.position-lower.position,upper.position+d*axis-lower.position)*lower.rotation;
+        }
+
+        public void Dispose() { if(graph.IsValid()) graph.Destroy(); }
+    }
+}

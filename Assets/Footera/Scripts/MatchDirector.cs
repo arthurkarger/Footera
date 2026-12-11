@@ -7,9 +7,7 @@ namespace Footera
     {
         [SerializeField] Shader kitShader = null;
         readonly MatchControls controls=new MatchControls();
-        readonly Transform[] bodies=new Transform[22];
-        readonly Transform[,] legs=new Transform[22,2];
-        readonly float[] strides=new float[22];
+        readonly PlayerAnimator[] players=new PlayerAnimator[22];
         MatchModel match;
         PitchArt art;
         Material material;
@@ -29,17 +27,13 @@ namespace Footera
             match=new MatchModel();
             material=new Material(kitShader) {name="Footera · campo e uniformes"};
             art=new PitchArt(material,transform);
-            for(int i=0;i<bodies.Length;i++)
+            var controller=Resources.Load<RuntimeAnimatorController>("PlayerMotion");
+            if(!controller) throw new System.InvalidOperationException("Player animation controller missing. Run Footera > Initialize project.");
+            for(int i=0;i<players.Length;i++)
             {
                 var p=match.Players[i];
                 var kit=art.Kits[p.Team+(p.Slot==0?2:0)];
-                bodies[i]=art.Spawn((p.Team==0?"Azul ":"Coral ")+(p.Slot+1),kit,transform);
-                for(int j=0;j<2;j++)
-                {
-                    var leg=art.Spawn("Perna",art.Leg,bodies[i]);
-                    leg.localPosition=new Vector3(j==0?-.16f:.16f,.6f,0);
-                    legs[i,j]=leg;
-                }
+                players[i]=new PlayerAnimator((p.Team==0?"Azul ":"Coral ")+(p.Slot+1),transform,kit,material,controller,i);
             }
             ball=art.Spawn("Bola",art.Ball,transform);
             shadow=art.Spawn("Sombra da bola",art.Shadow,transform);
@@ -94,34 +88,19 @@ namespace Footera
         void Present(float dt)
         {
             float alpha=dt<=0?1:Mathf.Clamp01(accumulated/Tick);
-            for(int i=0;i<bodies.Length;i++)
-            {
-                var p=match.Players[i];
-                var rotation=Quaternion.LookRotation(World(p.Facing));
-                if(p.SavePose>0)
-                    rotation = Quaternion.AngleAxis(-p.ContactDirection.Y*54*Mathf.Sin(Mathf.PI*p.SavePose/MatchTuning.DiveTime),Vector3.right)*rotation;
-                bodies[i].SetPositionAndRotation(World(V2.Lerp(previousPositions[i],p.Position,alpha)),dt>0?Quaternion.Slerp(bodies[i].rotation,rotation,1-Mathf.Exp(-24*dt)):rotation);
-                float speed=match.State==Phase.Playing?p.Velocity.Length():0;
-                strides[i]+=speed*dt*3.8f;
-                float angle=Mathf.Sin(strides[i])*Mathf.Min(speed*5,52);
-                float pose=p.SavePose>0?Mathf.Sin(p.SavePose/.32f*Mathf.PI)*65:p.KickPose>0?Mathf.Sin((1-p.KickPose/.28f)*Mathf.PI)*72:p.ReceivePose>0?Mathf.Sin(p.ReceivePose/.23f*Mathf.PI)*53:p.TacklePose>0?Mathf.Sin(p.TacklePose/.26f*Mathf.PI)*60:0;
-                float side=V2.Dot(p.ContactDirection,new V2(-p.Facing.Y,p.Facing.X));
-                int reachingLeg=side>=0?1:0;
-                for(int j=0;j<2;j++)
-                {
-                    float walk=j==0?angle:-angle;
-                    float reach=j==reachingLeg?pose:0;
-                    legs[i,j].localRotation=Quaternion.Euler(Mathf.Lerp(walk,-reach,Mathf.Clamp01(reach/24)),0,-reach*side*.38f);
-                }
-            }
             var ballTarget=World(V2.Lerp(previousBall,match.Ball,alpha),Mathf.Lerp(previousHeight,match.Height,alpha));
+            for(int i=0;i<players.Length;i++)
+            {
+                var position=World(V2.Lerp(previousPositions[i],match.Players[i].Position,alpha));
+                players[i].Sample(match,i,position,ballTarget,broadcast.transform.position,dt);
+            }
             var delta=ballTarget-ball.position;
             if(delta.sqrMagnitude<16 && delta.sqrMagnitude>.000001f)
                 ball.Rotate(Vector3.Cross(Vector3.up,delta.normalized),delta.magnitude/MatchModel.BallRadius*Mathf.Rad2Deg,Space.World);
             ball.position=ballTarget;
             shadow.position=new Vector3(ballTarget.x,0,ballTarget.z);
-            marker.position=bodies[match.Selected].position;
-            var target=World(match.Ball)*.80f+bodies[match.Selected].position*.20f;
+            marker.position=players[match.Selected].Root.position;
+            var target=World(match.Ball)*.80f+players[match.Selected].Root.position*.20f;
             target+=World(MatchModel.Limit(match.BallVelocity*.10f,2.8f));
             target.x=Mathf.Clamp(target.x,-47,47);
             target.z=Mathf.Clamp(target.z,-30,30);
@@ -136,6 +115,7 @@ namespace Footera
         void OnDestroy()
         {
             controls.Dispose();
+            foreach(var player in players) player?.Dispose();
             art?.Dispose();
             if(material!=null) Destroy(material);
         }

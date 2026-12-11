@@ -156,6 +156,52 @@ namespace Footera.Editor
             Require(peak>1.5f && m.Owner==10,"loft clears central defender and reaches runner");
         }
 
+        static void CheckAnimationTiming()
+        {
+            var m=Fixture(new Vector2(12,0),Vector2.Zero);
+            var origin=m.Ball;
+            m.Pass(9,Vector2.UnitX);
+            var pass=m.Players[9].Motion;
+            Require(pass.Kind==MotionKind.Pass && pass.Point==origin && m.Owner<0,"pass cue at release");
+            m.Step(Tick,new Commands {Shoot=true,LowShot=true,ShotPower=.7f});
+            for(int i=0;i<180 && m.BallMode==BallState.GroundPass;i++) m.Step(Tick,default);
+            var finish=m.Players[10].Motion;
+            Require(m.BallMode==BallState.Shot && finish.Kind==MotionKind.FirstShot && finish.Point==m.Ball,
+                "first-time contact and shot on same tick");
+            // Sample the same bone curves used to bake the Blend Tree at running cadence.
+            foreach(var direction in new[]{new Vector2(0,2.4f),new Vector2(0,6.2f),new Vector2(0,9.6f),
+                new Vector2(0,-6),new Vector2(-5,0),new Vector2(5,0)})
+            {
+                for(int joint=0;joint<15;joint++)
+                {
+                    var start=LocomotionCurves.Pose((Joint)joint,0,direction.X,direction.Y);
+                    var previous=start;
+                    for(int frame=1;frame<=48;frame++)
+                    {
+                        var sample=LocomotionCurves.Pose((Joint)joint,frame*(float)Math.PI/24,direction.X,direction.Y);
+                        Require((sample-previous).Length()<10,"continuous gait samples");
+                        previous=sample;
+                    }
+                    Require((start-previous).Length()<.001f,"stride wraps continuously");
+                }
+            }
+            foreach(float speed in new[]{.5f,2.4f,6.2f,9.6f})
+            {
+                float stanceDistance=StrideMath.Length(speed)*StrideMath.Duty(speed);
+                float lead=StrideMath.Lead(speed);
+                // At either end of stance, can a foot remain at its field coordinate?
+                float height=.92f-.105f-StrideMath.HipDrop(speed);
+                foreach(float offset in new[]{lead,lead-stanceDistance})
+                {
+                    float distance=(float)Math.Sqrt(height*height+offset*offset);
+                    StrideMath.Knee(.422f,.402f,distance,out float reach,out float along,out float bend);
+                    Require(Math.Abs(distance-reach)<.012f,"planted boot within leg reach");
+                    Require(Math.Abs(along*along+bend*bend-.422f*.422f)<.0001f &&
+                        Math.Abs((reach-along)*(reach-along)+bend*bend-.402f*.402f)<.0001f,"IK preserves segment lengths");
+                }
+            }
+        }
+
         [MenuItem("Footera/Run gameplay checks")]
         public static void Run()
         {
@@ -191,6 +237,7 @@ namespace Footera.Editor
             CheckCounterAndReturn();
             CheckLoft();
             CheckShots();
+            CheckAnimationTiming();
             CheckAnticipation();
             CheckSplitRun();
             CheckCrossGoal(1,false);

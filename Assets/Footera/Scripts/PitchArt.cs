@@ -14,7 +14,7 @@ namespace Footera
         readonly Material material;
         readonly bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
         public readonly Mesh[] Kits = new Mesh[4];
-        public readonly Mesh Leg, Ball, Marker, Shadow;
+        public readonly Mesh Ball, Marker, Shadow;
 
         public PitchArt(Material material, Transform parent)
         {
@@ -55,21 +55,32 @@ namespace Footera
             for(int i=0;i<Kits.Length;i++)
             {
                 var skin = i%2==0 ? new Color32(177,122,86,255) : new Color32(201,149,112,255);
-                Box(0,.72f,0,.58f,.33f,.35f,dark);
-                Box(0,1.14f,0,.70f,.62f,.4f,shirts[i]);
-                Box(0,1.35f,.21f,.66f,.085f,.03f,white);
-                foreach(int side in new[]{-1,1})
+                var weights=new List<BoneWeight>();
+                void Part(Joint joint,float x,float y,float z,float w,float h,float d,Color color)
                 {
-                    Box(side*.405f,1.25f,0,.17f,.29f,.25f,shirts[i]);
-                    Box(side*.405f,1.01f,0,.145f,.26f,.21f,skin);
+                    Box(x,y,z,w,h,d,color);
+                    var weight=new BoneWeight {boneIndex0=(int)joint,weight0=1};
+                    while(weights.Count<vertices.Count) weights.Add(weight);
                 }
-                Box(0,1.65f,0,.38f,.4f,.35f,skin);
-                Box(0,1.85f,-.025f,.40f,.12f,.36f,dark);
-                Kits[i]=Finish("Uniforme "+i);
+                Part(Joint.Hips,0,.90f,0,.55f,.23f,.35f,dark);
+                Part(Joint.Chest,0,1.27f,0,.65f,.51f,.39f,shirts[i]);
+                Part(Joint.Chest,0,1.38f,.202f,.64f,.075f,.02f,white);
+                Part(Joint.Head,0,1.69f,0,.36f,.35f,.34f,skin);
+                Part(Joint.Head,0,1.85f,-.02f,.37f,.10f,.35f,dark);
+                for(int side=0;side<2;side++)
+                {
+                    float sign=side==0?-1:1;
+                    int arm=(int)Joint.LeftArm+3*side, leg=(int)Joint.LeftThigh+3*side;
+                    Part((Joint)arm,sign*.39f,1.34f,0,.18f,.26f,.24f,shirts[i]);
+                    Part((Joint)(arm+1),sign*.405f,1.06f,0,.145f,.27f,.16f,skin);
+                    Part((Joint)(arm+2),sign*.41f,.89f,.03f,.15f,.13f,.17f,i>=2?white:(Color)skin);
+                    Part((Joint)leg,sign*.16f,.74f,.015f,.22f,.36f,.25f,dark);
+                    Part((Joint)leg,sign*.16f,.55f,.025f,.18f,.12f,.20f,skin);
+                    Part((Joint)(leg+1),sign*.16f,.31f,.02f,.18f,.40f,.20f,white);
+                    Part((Joint)(leg+2),sign*.16f,.10f,.06f,.21f,.16f,.32f,dark);
+                }
+                Kits[i]=Finish("Uniforme "+i,weights);
             }
-            Box(0,-.24f,0,.19f,.50f,.22f,white);
-            Box(0,-.49f,.06f,.22f,.16f,.37f,dark);
-            Leg=Finish("Perna");
             const int slices=10, bands=6;
             for(int r=0;r<bands;r++) for(int j=0;j<slices;j++)
                 Quad(Globe(r,j),Globe(r+1,j),Globe(r+1,j+1),Globe(r,j+1),
@@ -138,10 +149,17 @@ namespace Footera
             indices.Add(i); indices.Add(i+2); indices.Add(i+3);
         }
 
-        Mesh Finish(string name)
+        Mesh Finish(string name,List<BoneWeight> weights=null)
         {
             var mesh=new Mesh {name=name};
             mesh.SetVertices(vertices); mesh.SetColors(colors); mesh.SetTriangles(indices,0);
+            if(weights!=null)
+            {
+                var bind=new Matrix4x4[PlayerSkeleton.Count];
+                for(int j=0;j<bind.Length;j++) bind[j]=Matrix4x4.Translate(-PlayerSkeleton.Bind[j]);
+                mesh.bindposes=bind;
+                mesh.boneWeights=weights.ToArray();
+            }
             mesh.RecalculateNormals(); mesh.RecalculateBounds(); mesh.UploadMeshData(true);
             vertices.Clear(); colors.Clear(); indices.Clear(); owned.Add(mesh);
             return mesh;
