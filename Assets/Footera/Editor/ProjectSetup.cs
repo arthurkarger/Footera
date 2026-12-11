@@ -55,7 +55,8 @@ namespace Footera.Editor
             QualitySettings.vSyncCount = 0;
             PlayerSettings.companyName = "Footera";
             PlayerSettings.productName = "Footera";
-            PlayerSettings.bundleVersion = "0.1.0";
+            PlayerSettings.bundleVersion = "0.2.0";
+            PlayerSettings.Android.bundleVersionCode = 2;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.footera.game");
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel23;

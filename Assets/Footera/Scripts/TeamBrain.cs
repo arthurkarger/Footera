@@ -26,9 +26,16 @@ namespace Footera
                     Vector2 target;
                     if (p.Slot == 0)
                     {
-                        bool canCollect = !ourBall && intercept.X * p.Attack < -44 && Math.Abs(intercept.Y) < 9;
-                        target = canCollect ? intercept : new Vector2(-49.8f * p.Attack,
-                            MatchModel.Bound(ball.Y * .3f, -3.2f, 3.2f));
+                        bool canCollect = !ourBall && m.Owner < 0 && intercept.X * p.Attack < -44 && Math.Abs(intercept.Y) < 8;
+                        float goalX = -49.8f * p.Attack;
+                        float keeperZ = MatchModel.Bound(ball.Y * .22f, -2.75f, 2.75f);
+                        if (!ourBall && m.BallVelocity.X * p.Attack < -8 && Math.Abs(m.BallVelocity.X) > .01f)
+                        {
+                            float t = (goalX - ball.X) / m.BallVelocity.X;
+                            if (t > 0 && t < 1.1f)
+                                keeperZ = MatchModel.Bound(ball.Y + m.BallVelocity.Y * t, -3.2f, 3.2f);
+                        }
+                        target = canCollect ? intercept : new Vector2(goalX, keeperZ);
                     }
                     else if (i == m.Owner)
                     {
@@ -37,11 +44,23 @@ namespace Footera
                         float dodge = gap < 5 ? (p.Position.Y >= defender.Position.Y ? 3 : -3) : 0;
                         target = p.Position + new Vector2(7 * p.Attack, dodge - p.Position.Y * .13f);
                     }
+                    else if (m.Owner < 0 && i == m.IntendedReceiver) target = intercept;
                     else if (!ourBall && i == press) target = intercept;
                     else
                     {
                         float advance = ball.X * .57f + (ourBall ? 13 : -4) * p.Attack;
                         target = p.Anchor + new Vector2(advance, ball.Y * .27f);
+                        if (ourBall && p.Slot > 4)
+                        {
+                            var carrier = m.Players[m.Owner];
+                            float side = p.Anchor.Y >= carrier.Position.Y ? 1 : -1;
+                            var support = carrier.Position + new Vector2((p.Slot > 8 ? 10 : 4) * p.Attack, side * 8);
+                            if (Vector2.DistanceSquared(carrier.Position, target) < 320)
+                                target = Vector2.Lerp(target, support, .42f);
+                            var rival = m.Players[m.Nearest(1 - team, target)];
+                            if (Vector2.DistanceSquared(target, rival.Position) < 16)
+                                target += new Vector2(2.5f * p.Attack, side * 3);
+                        }
                         if (!ourBall && p.Slot <= 4)
                         {
                             var rival = m.Players[m.Nearest(1 - team, target, -1, true)];
@@ -65,13 +84,15 @@ namespace Footera
                 var delta = m.Players[i].Position - p.Position;
                 float range = delta.Length();
                 var unit = MatchModel.Unit(delta, aim);
-                float score = Vector2.Dot(aim, unit) * 18 - Math.Abs(range - 13) * .37f;
+                float score = Vector2.Dot(aim, unit) * 28 - Math.Abs(range - 10) * .45f;
+                if (range < 2) score -= 8;
+                if (m.Players[i].Slot == 0 && p.Slot > 4) score -= 9;
                 for (int j = (1 - p.Team) * 11; j < (2 - p.Team) * 11; j++)
                 {
                     var rival = m.Players[j].Position - p.Position;
                     float along = Vector2.Dot(rival, unit);
                     if (along > 1 && along < range + 1 && (rival - along * unit).LengthSquared() < 3)
-                        score -= 6;
+                        score -= 4.5f;
                 }
                 if (score > best) { best = score; result = i; }
             }
@@ -88,7 +109,7 @@ namespace Footera
                 var keeper = m.Players[(1 - p.Team) * 11];
                 m.Shoot(id, new Vector2(p.Attack, keeper.Position.Y >= 0 ? -1 : 1));
             }
-            else if (p.Slot == 0 || gap < 3.6f || held > 3.1f)
+            else if (p.Slot == 0 || gap < 4.0f || held > 2.2f)
                 m.Pass(id, new Vector2(p.Attack, -p.Position.Y * .022f));
         }
     }

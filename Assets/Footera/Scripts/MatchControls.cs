@@ -5,11 +5,13 @@ namespace Footera
 {
     internal sealed class MatchControls
     {
-        int stickFinger = -1;
+        int stickFinger = -1, shotFinger = -1, sprintFinger = -1, protectFinger = -1;
+        float chargeStart;
+        bool keyboardCharge, lowCharge;
         Vector2 stick;
         Rect safe;
         float scale;
-        Rect pad, pass, action, swap, again;
+        Rect pad, pass, action, swap, again, sprint, protect;
         GUIStyle label;
         Texture2D disc;
         string clock = "00:00", score = "";
@@ -25,6 +27,8 @@ namespace Footera
             pass=new Rect(w-180,h-94,76,76);
             action=new Rect(w-88,h-131,80,80);
             swap=new Rect(w-177,h-173,66,66);
+            sprint=new Rect(w-86,h-222,68,68);
+            protect=new Rect(w-258,h-103,64,64);
             again=new Rect(w/2-90,h/2+14,180,48);
         }
 
@@ -34,9 +38,22 @@ namespace Footera
             replay = Input.GetKeyDown(KeyCode.Return);
             var cmd = new Commands {
                 Pass=Input.GetKeyDown(KeyCode.Space),
-                Shoot=Input.GetKeyDown(KeyCode.J), Tackle=Input.GetKeyDown(KeyCode.K),
-                Switch=Input.GetKeyDown(KeyCode.Tab)
+                Tackle=Input.GetKeyDown(KeyCode.K),
+                Switch=Input.GetKeyDown(KeyCode.Tab),
+                Sprint=Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift),
+                Protect=Input.GetKey(KeyCode.L)
             };
+            bool possession=model.Owner==model.Selected && model.State==Phase.Playing;
+            if(Input.GetKeyDown(KeyCode.J)||Input.GetKeyDown(KeyCode.I))
+            {
+                if(possession) { keyboardCharge=true; chargeStart=Time.unscaledTime; lowCharge=Input.GetKeyDown(KeyCode.I); }
+                else cmd.Tackle=true;
+            }
+            if(keyboardCharge && !possession) keyboardCharge=false;
+            if(keyboardCharge && (Input.GetKeyUp(KeyCode.J)||Input.GetKeyUp(KeyCode.I)))
+            {
+                cmd.Shoot=true; cmd.ShotPower=Power(); cmd.LowShot=lowCharge; keyboardCharge=false;
+            }
             float x=(Held(KeyCode.D,KeyCode.RightArrow)?1:0)-(Held(KeyCode.A,KeyCode.LeftArrow)?1:0);
             float y=(Held(KeyCode.W,KeyCode.UpArrow)?1:0)-(Held(KeyCode.S,KeyCode.DownArrow)?1:0);
             bool tracking=false;
@@ -51,20 +68,42 @@ namespace Footera
                     else if(pass.Contains(point)) cmd.Pass=true;
                     else if(action.Contains(point))
                     {
-                        if(model.Owner==model.Selected) cmd.Shoot=true;
-                        else cmd.Tackle=true;
+                        if(possession && shotFinger<0) { shotFinger=touch.fingerId; chargeStart=Time.unscaledTime; }
+                        else if(!possession) cmd.Tackle=true;
                     }
+                    else if(sprint.Contains(point)) sprintFinger=touch.fingerId;
+                    else if(protect.Contains(point)) protectFinger=touch.fingerId;
                     else if(swap.Contains(point)) cmd.Switch=true;
                 }
+                bool ended=touch.phase==TouchPhase.Ended || touch.phase==TouchPhase.Canceled;
+                if(touch.fingerId==shotFinger && ended)
+                {
+                    if(possession && touch.phase==TouchPhase.Ended)
+                    {
+                        cmd.Shoot=true; cmd.ShotPower=Power();
+                        cmd.LowShot=point.y-action.center.y>35;
+                    }
+                    shotFinger=-1;
+                }
+                if(touch.fingerId==sprintFinger && ended) sprintFinger=-1;
+                if(touch.fingerId==protectFinger && ended) protectFinger=-1;
                 if(touch.fingerId!=stickFinger || touch.phase==TouchPhase.Ended || touch.phase==TouchPhase.Canceled) continue;
                 tracking=true;
                 stick=Vector2.ClampMagnitude((point-pad.center)/(pad.width*.36f),1);
                 x=stick.x; y=-stick.y;
             }
             if(!tracking) { stickFinger=-1; stick=Vector2.zero; }
+            if(!possession) shotFinger=-1;
+            if(Input.touchCount==0) { shotFinger=sprintFinger=protectFinger=-1; }
+            cmd.Sprint |= sprintFinger>=0;
+            cmd.Protect |= protectFinger>=0;
+            if(Mathf.Sqrt(x*x+y*y)<.12f) x=y=0;
             cmd.Move=MatchModel.Limit(new V2(x,y),1);
+            model.ShotPowerPreview=(keyboardCharge||shotFinger>=0)?Power():0;
             return cmd;
         }
+
+        float Power() => Mathf.Clamp(.22f+(Time.unscaledTime-chargeStart)*.95f,.22f,1f);
 
         static bool Held(KeyCode a,KeyCode b) => Input.GetKey(a)||Input.GetKey(b);
 
@@ -114,9 +153,16 @@ namespace Footera
                 Panel(pass,"Passe",navy,16,true);
                 Panel(action,m.Owner==m.Selected?"Chute":"Desarme",navy,16,true);
                 Panel(swap,"Trocar",navy,15,true);
+                Panel(sprint,"Correr",sprintFinger>=0?new Color(.15f,.45f,.65f):navy,14,true);
+                Panel(protect,"Proteger",protectFinger>=0?new Color(.15f,.45f,.65f):navy,12,true);
             }
             else Panel(new Rect(w/2-284,h-35,568,28),
-                "WASD / setas   ·   Espaço  passe   ·   J  chute   ·   K  desarme   ·   Tab  troca",navy,14);
+                "WASD · Espaço passe · J chute · I rasteiro · K desarme · Shift correr · L proteger · Tab troca",navy,11);
+            if(m.ShotPowerPreview>0)
+            {
+                Panel(new Rect(w/2-66,h-67,132,13),"",navy,12);
+                Panel(new Rect(w/2-63,h-64,126*m.ShotPowerPreview,7),"",Color.Lerp(new Color(.25f,.8f,.35f),new Color(1,.35f,.12f),m.ShotPowerPreview),12);
+            }
             GUI.matrix=previous;
         }
 

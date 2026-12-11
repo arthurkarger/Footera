@@ -59,13 +59,15 @@ namespace Footera
                 focus=followSpeed=Vector3.zero;
             }
             pending.Move=input.Move;
+            pending.Sprint=input.Sprint; pending.Protect=input.Protect;
+            if(input.Shoot) { pending.ShotPower=input.ShotPower; pending.LowShot=input.LowShot; }
             pending.Pass|=input.Pass; pending.Shoot|=input.Shoot;
             pending.Tackle|=input.Tackle; pending.Switch|=input.Switch;
             accumulated+=Mathf.Min(Time.deltaTime,.1f);
             while(accumulated>=Tick)
             {
                 match.Step(Tick,pending);
-                pending=new Commands {Move=input.Move};
+                pending=new Commands {Move=input.Move,Sprint=input.Sprint,Protect=input.Protect};
                 accumulated-=Tick;
             }
             Present(Time.deltaTime);
@@ -78,20 +80,29 @@ namespace Footera
             for(int i=0;i<bodies.Length;i++)
             {
                 var p=match.Players[i];
-                bodies[i].SetPositionAndRotation(World(p.Position),Quaternion.LookRotation(World(p.Facing)));
+                var rotation=Quaternion.LookRotation(World(p.Facing));
+                bodies[i].SetPositionAndRotation(World(p.Position),dt>0?Quaternion.Slerp(bodies[i].rotation,rotation,1-Mathf.Exp(-24*dt)):rotation);
                 float speed=match.State==Phase.Playing?p.Velocity.Length():0;
-                strides[i]+=speed*dt*2.2f;
-                float angle=Mathf.Sin(strides[i])*Mathf.Min(speed*4,32);
-                legs[i,0].localRotation=Quaternion.Euler(angle,0,0);
-                legs[i,1].localRotation=Quaternion.Euler(-angle,0,0);
+                strides[i]+=speed*dt*3.8f;
+                float angle=Mathf.Sin(strides[i])*Mathf.Min(speed*5,52);
+                float pose=p.KickPose>0?Mathf.Sin((1-p.KickPose/.28f)*Mathf.PI)*72:p.ReceivePose>0?Mathf.Sin(p.ReceivePose/.23f*Mathf.PI)*53:p.TacklePose>0?Mathf.Sin(p.TacklePose/.26f*Mathf.PI)*60:0;
+                legs[i,0].localRotation=Quaternion.Euler(Mathf.Lerp(angle,-pose,Mathf.Clamp01(pose/24)),0,0);
+                legs[i,1].localRotation=Quaternion.Euler(-angle*(1-Mathf.Clamp01(pose/80)),0,0);
             }
-            ball.position=World(match.Ball,match.Height);
+            var ballTarget=World(match.Ball,match.Height);
+            var delta=ballTarget-ball.position;
+            if(delta.sqrMagnitude<16 && delta.sqrMagnitude>.000001f)
+                ball.Rotate(Vector3.Cross(Vector3.up,delta.normalized),delta.magnitude/MatchModel.BallRadius*Mathf.Rad2Deg,Space.World);
+            ball.position=ballTarget;
             shadow.position=World(match.Ball);
             marker.position=bodies[match.Selected].position;
-            var target=World(match.Ball)*.84f+bodies[match.Selected].position*.16f;
+            var target=World(match.Ball)*.80f+bodies[match.Selected].position*.20f;
+            target+=World(MatchModel.Limit(match.BallVelocity*.10f,2.8f));
             target.x=Mathf.Clamp(target.x,-47,47);
             target.z=Mathf.Clamp(target.z,-30,30);
             focus=Vector3.SmoothDamp(focus,target,ref followSpeed,.17f,110,dt);
+            float zoom=1+Mathf.Clamp01(match.BallVelocity.Length()/34f)*.12f;
+            broadcast.fieldOfView=Mathf.Lerp(broadcast.fieldOfView,37*zoom,1-Mathf.Exp(-4*dt));
             broadcast.transform.position=focus+new Vector3(0,25,-29);
             broadcast.transform.LookAt(focus);
         }
