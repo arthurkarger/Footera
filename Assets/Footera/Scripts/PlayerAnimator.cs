@@ -17,11 +17,13 @@ namespace Footera
         readonly bool[] supporting=new bool[2];
         readonly Quaternion[] outgoing=new Quaternion[PlayerSkeleton.Count];
         float phase,elapsed,age,duration,blendAge=1,prep,lean,turn;
-        Vector3 previous,velocity,contact,supportAtImpact,impactOrigin;
+        Vector3 previous,velocity,contact,supportAtImpact,impactOrigin,ballContact;
         float breath;
         uint sequence;
         MotionKind action;
-        int activeFoot;
+        int activeFoot, meetingFoot;
+        float meetingWeight;
+        Vector3 meetingBall;
         bool initialized;
 
         public PlayerAnimator(string name,Transform parent,Mesh mesh,Material material,RuntimeAnimatorController controller,int id)
@@ -65,6 +67,7 @@ namespace Footera
         public void Sample(MatchModel match,int id,Vector3 position,Vector3 ball,Vector3 camera,float dt)
         {
             var p=match.Players[id];
+            ballContact=ball;
             var motion=p.Motion;
             bool fresh=motion.Sequence!=sequence;
             var travel=position-previous;
@@ -82,7 +85,7 @@ namespace Footera
             float yaw=Mathf.DeltaAngle(Root.eulerAngles.y,rotation.eulerAngles.y);
             Root.SetPositionAndRotation(position,reset?rotation:Quaternion.RotateTowards(Root.rotation,rotation,dt*510));
             phase=Mathf.Repeat(phase+travel.magnitude/StrideMath.Length(speed),1);
-            if(match.Owner==id && match.State==Phase.Playing)
+            if(match.Owner==id && match.State==Phase.Playing && match.BallMode!=BallState.Receive)
             {
                 float phaseError=Mathf.Repeat(p.Dribble.Phase-phase+.5f,1)-.5f;
                 phase=Mathf.Repeat(phase+Mathf.Clamp(phaseError,-dt*3,dt*3),1);
@@ -99,8 +102,15 @@ namespace Footera
             lean=Mathf.Lerp(lean,Mathf.Clamp(accel*.24f,-11,12),smooth);
             turn=Mathf.Lerp(turn,Mathf.Clamp(yaw*.32f,-14,14),smooth);
             bool incoming=match.IntendedReceiver==id && match.PassTimeLeft<.25f;
+            meetingWeight=incoming?Mathf.Clamp01((.22f-match.PassTimeLeft)/.22f):0;
+            if(meetingWeight>0)
+            {
+                meetingBall=ball+World(match.BallVelocity)*Mathf.Min(.085f,match.PassTimeLeft);
+                meetingFoot=Root.InverseTransformPoint(meetingBall).x>=0?1:0;
+            }
             float winding=match.Owner==id?match.ShotPowerPreview:0;
-            prep=Mathf.MoveTowards(prep,Mathf.Max(winding,incoming?.32f:0),dt*7);
+            float setup=match.PreparingPass && match.Owner==id?.35f:0;
+            prep=Mathf.MoveTowards(prep,Mathf.Max(setup,Mathf.Max(winding,incoming?.32f:0)),dt*10);
             age+=dt; blendAge+=dt;
             if(fresh)
             {
@@ -218,7 +228,13 @@ namespace Footera
             }
             if(speed<.25f && (plant[f]-stance).sqrMagnitude>.055f)
                 target=plant[f]=Vector3.MoveTowards(plant[f],stance,.065f);
-            if(prep>0 && f==activeFoot) target+=(-Root.forward*.28f+Vector3.up*.16f)*prep;
+            if(meetingWeight>0 && f==meetingFoot)
+            {
+                var reach=meetingBall-Root.forward*.33f;
+                reach.y=Mathf.Clamp(reach.y-.08f,.105f,.82f);
+                target+=Vector3.ClampMagnitude(reach-target,.62f)*meetingWeight;
+            }
+            else if(prep>0 && f==activeFoot) target+=(-Root.forward*.28f+Vector3.up*.16f)*prep;
             bool reaching=Kick(action)||action==MotionKind.Receive||action==MotionKind.Intercept||
                 action==MotionKind.Tackle||action==MotionKind.Slide||action==MotionKind.Block||action==MotionKind.Touch;
             if(reaching && fade>0)
@@ -239,7 +255,7 @@ namespace Footera
                         impact+=(toward*.27f+Vector3.up*height)*follow;
                     }
                     else if(action==MotionKind.Receive || action==MotionKind.Intercept)
-                        impact-=toward*.24f*follow;
+                        impact+=Vector3.ClampMagnitude(ballContact-toward*.32f-impact,.50f)*(follow*.70f)-toward*.12f*follow;
                     target=Vector3.Lerp(target,impact,fade);
                 }
             }

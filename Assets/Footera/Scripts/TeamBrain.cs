@@ -54,7 +54,13 @@ namespace Footera
                         target = challenge ? intercept : cover;
                     }
                     else if (!ourBall && i == coveringPlayer && Vector2.DistanceSquared(p.Position,coverPoint)<225)
-                        target = Vector2.Lerp(coverPoint,p.Anchor,.16f);
+                    {
+                        // Screen the passing lane to the nearest outlet on the goal side.
+                        int outlet=m.Nearest(1-team,coverPoint,carrierId,true);
+                        var lane=m.Players[outlet].Position-intercept;
+                        target=lane.X*p.Attack<0 ? intercept+MatchModel.Limit(lane*.55f,7) : coverPoint;
+                        target=Vector2.Lerp(target,p.Anchor,.14f);
+                    }
                     else
                     {
                         float advance = ball.X * .57f + (ourBall ? 13 : -4) * p.Attack;
@@ -88,7 +94,13 @@ namespace Footera
                         if (flank && Math.Abs(carrier.Position.Y)>12 && p.Anchor.Y*carrier.Position.Y>0)
                             target = new Vector2(carrier.Position.X+8*p.Attack,Math.Sign(p.Anchor.Y)*28);
                         if (p.Slot>=9 && ball.X*p.Attack>28)
-                            target = new Vector2((p.Slot==9?44:39)*p.Attack,(p.Slot==9?1:-1)*Math.Sign(ball.Y+.001f)*6);
+                        {
+                            float depth=MatchModel.Bound(ball.X*p.Attack+(p.Slot==9?8:2),31,48);
+                            float post=(p.Slot==9?1:-1)*Math.Sign(ball.Y+.001f);
+                            target=new Vector2(depth*p.Attack,post*(4+Math.Min(4,Math.Abs(ball.Y)*.20f)));
+                        }
+                        if(p.Slot>=5 && p.Slot<=8 && carrierId==m.Owner)
+                            target=Support(m,p,carrier,target);
                         // The forward on the carrier's side can start between two defenders
                         // as the carrier drives forward. The other striker remains available to feet.
                         if (p.Slot>=9 && m.Owner==carrierId && carrier.Velocity.X*p.Attack>2.5f)
@@ -120,6 +132,33 @@ namespace Footera
             }
         }
 
+        static Vector2 Support(MatchModel m,Footballer mate,Footballer carrier,Vector2 formation)
+        {
+            var lane=mate.Position-carrier.Position;
+            float distance=lane.Length();
+            if(distance<3 || distance>MatchTuning.SupportRadius) return formation;
+            var axis=lane/distance;
+            var side=new Vector2(-axis.Y,axis.X);
+            float clearance=6;
+            float occupiedSide=0;
+            for(int j=(1-mate.Team)*11;j<(2-mate.Team)*11;j++)
+            {
+                var rival=m.Players[j].Position-carrier.Position;
+                float along=Vector2.Dot(rival,axis);
+                if(along<1 || along>distance+1) continue;
+                float lateral=Vector2.Dot(rival,side);
+                if(Math.Abs(lateral)<clearance) {clearance=Math.Abs(lateral);occupiedSide=lateral;}
+            }
+            if(clearance<1.8f)
+                return mate.Position+side*(occupiedSide>=0?-3.4f:3.4f)+carrier.Velocity*.18f;
+            // Hold an open passing angle while the carrier is facing us.
+            if(Vector2.Dot(axis,carrier.Facing)>.25f && Vector2.DistanceSquared(mate.Position,formation)<25 &&
+                Vector2.DistanceSquared(mate.Position,m.Players[m.Nearest(1-mate.Team,mate.Position)].Position)>
+                    MatchTuning.HoldRadius*MatchTuning.HoldRadius)
+                return mate.Position;
+            return formation;
+        }
+
         static Vector2 ChannelRun(MatchModel m,Footballer runner,Footballer carrier,Vector2 support)
         {
             float ahead=(runner.Position.X-carrier.Position.X)*runner.Attack;
@@ -140,7 +179,7 @@ namespace Footera
             return midpoint+new Vector2(4*runner.Attack,0);
         }
 
-        public int Receiver(MatchModel m, int id, Vector2 aim, bool through = false, bool loft = false)
+        public int LoftReceiver(MatchModel m,int id,Vector2 aim,bool through)
         {
             var p = m.Players[id];
             bool directed = aim.LengthSquared() > .05f;
@@ -155,7 +194,7 @@ namespace Footera
                 float range = delta.Length();
                 var unit = MatchModel.Unit(delta, aim);
                 float dot = Vector2.Dot(aim, unit);
-                float ideal = loft ? 31 : through ? 19 : 9;
+                const float ideal = 31;
                 float score = dot * (directed ? 42 : 16) - Math.Abs(range - ideal) * (through ? .34f : .72f);
                 if (directed && dot < .2f) score -= 25;
                 if (range < 2) score -= 14;
@@ -168,7 +207,7 @@ namespace Footera
                     var rival = m.Players[j].Position - p.Position;
                     float along = Vector2.Dot(rival, unit);
                     if (along > .5f && along < range && (rival - along * unit).LengthSquared() < 1.6f)
-                        score -= loft ? 1 : directed ? 5 : 8;
+                        score -= 1;
                 }
                 if (score > best) { best = score; result = i; }
             }

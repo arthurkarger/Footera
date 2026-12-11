@@ -108,8 +108,9 @@ namespace Footera
             cmd.Sprint |= sprintFinger>=0;
             cmd.Protect |= protectFinger>=0 && possession;
             cmd.Pressure |= protectFinger>=0 && !possession;
-            if(Mathf.Sqrt(x*x+y*y)<.12f) x=y=0;
-            cmd.Move=MatchModel.Limit(new V2(x,y),1);
+            var raw=MatchModel.Limit(new V2(x,y),1);
+            float magnitude=raw.Length();
+            cmd.Move=magnitude<=.12f?V2.Zero:raw*((magnitude-.12f)/(.88f*magnitude));
             if(!tracking && (Input.GetKey(KeyCode.LeftAlt)||Input.GetKey(KeyCode.RightAlt)))
                 cmd.Move*=.43f;
             model.ShotPowerPreview=(keyboardCharge||shotFinger>=0)?Power():0;

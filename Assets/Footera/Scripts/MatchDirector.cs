@@ -61,9 +61,12 @@ namespace Footera
             }
             pending.Move=input.Move;
             pending.Sprint=input.Sprint; pending.Protect=input.Protect; pending.Pressure=input.Pressure;
-            pending.Through|=input.Through; pending.Lob|=input.Lob;
+            if(input.Pass || input.Through || input.Lob || input.Shoot)
+            {
+                pending.Pass=input.Pass; pending.Through=input.Through;
+                pending.Lob=input.Lob; pending.Shoot=input.Shoot;
+            }
             if(input.Shoot) { pending.ShotPower=input.ShotPower; pending.LowShot=input.LowShot; pending.Finesse=input.Finesse; pending.Chip=input.Chip; }
-            pending.Pass|=input.Pass; pending.Shoot|=input.Shoot;
             pending.Tackle|=input.Tackle; pending.Switch|=input.Switch;
             accumulated+=Mathf.Min(Time.deltaTime,.1f);
             while(accumulated>=Tick)

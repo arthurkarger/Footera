@@ -8,7 +8,7 @@ namespace Footera
     {
         public float Phase, Shield;
         public int TouchFoot;
-        float touchSide,rollResistance;
+        float touchSide,rollResistance,touchAge;
         bool firstTouch,pushing;
 
         public void Begin() { this=default; firstTouch=true; }
@@ -27,7 +27,7 @@ namespace Footera
             {
                 // Plant and shed speed before driving in the new direction.
                 desired*=1-running*(1-alignment)*.27f;
-                traction=47-24*running;
+                traction=MatchTuning.CloseTurn+(MatchTuning.SprintTurn-MatchTuning.CloseTurn)*running;
             }
             return velocity+Limit(desired-velocity,traction*dt);
         }
@@ -46,7 +46,7 @@ namespace Footera
             return Unit(new Vector2(c*facing.X-s*facing.Y,s*facing.X+c*facing.Y),unit);
         }
 
-        public void Advance(MatchModel m,Footballer p,Footballer marker,bool protect,bool receiving,float dt)
+        public void Advance(MatchModel m,Footballer p,Footballer marker,bool protect,float dt)
         {
             float speed=p.Velocity.Length();
             float pace=Bound(speed/MatchTuning.SprintCarry,0,1);
@@ -68,9 +68,13 @@ namespace Footera
             bool step=Phase<previous || (!longStride && previous<.5f && Phase>=.5f);
             var offset=m.Ball-p.Position;
             bool reachable=offset.LengthSquared()<.86f*.86f;
-            bool strike=(firstTouch || step) && reachable && !receiving && speed>.25f;
+            touchAge+=dt;
+            bool cutTouch=pace<.70f && touchAge>=MatchTuning.TightTouchInterval &&
+                Vector2.Dot(Unit(m.BallVelocity,p.Facing),p.Facing)<.78f;
+            bool strike=(firstTouch || step || cutTouch) && reachable && speed>.25f;
             if(strike)
             {
+                touchAge=0;
                 float side=Phase<.5f?1:-1;
                 if(Shield>.25f && Math.Abs(exposedSide)>.15f) side=exposedSide>0?-1:1;
                 if(Vector2.Dot(offset,p.Facing)<.12f && Math.Abs(Vector2.Dot(offset,right))>.10f)
@@ -94,7 +98,7 @@ namespace Footera
                 pushing=true;
             }
             bool turn=Vector2.Dot(Unit(m.BallVelocity,p.Facing),p.Facing)<.82f;
-            if(receiving || turn || speed<.40f || offset.LengthSquared()>1.22f*1.22f ||
+            if(turn || speed<.40f || offset.LengthSquared()>1.22f*1.22f ||
                 Vector2.Dot(offset,p.Facing)<toe-.10f) pushing=false;
             if(pushing) m.BallVelocity-=Limit(m.BallVelocity,rollResistance*dt);
             else

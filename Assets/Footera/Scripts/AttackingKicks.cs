@@ -14,10 +14,58 @@ namespace Footera
             public float Seconds;
         }
 
+        public static Run Ground(MatchModel m,int passer,Vector2 stick)
+        {
+            var p=m.Players[passer];
+            float force=Bound(stick.Length(),0,1);
+            var aim=Unit(stick,p.Facing);
+            float ideal=7+force*9;
+            bool directed=force>.18f;
+            float best=float.NegativeInfinity;
+            Run plan=default;
+            for(int i=p.Team*11;i<p.Team*11+11;i++)
+            {
+                if(i==passer) continue;
+                var mate=m.Players[i];
+                float range=Vector2.Distance(m.Ball,mate.Position);
+                float pace=Bound(MatchTuning.GroundSpeed+range*.20f+force*2,
+                    MatchTuning.GroundSpeed,MatchTuning.DrivenGroundSpeed);
+                float travel=Math.Max(.10f,range/pace);
+                var centre=mate.Position+Limit(mate.Velocity*travel*.82f,travel*7);
+                var axis=Unit(centre-m.Ball,aim);
+                var side=new Vector2(-axis.Y,axis.X);
+                float preference=Vector2.Dot(aim,axis)*(directed?36:17)-Math.Abs(range-ideal)*.65f;
+                if(range<2 || (mate.Slot==0 && p.Slot>4)) preference-=12;
+                for(int lane=-1;lane<=1;lane++)
+                {
+                    // Choose which side of the receiver to play to; flight stays straight after contact.
+                    var point=ClampField(centre+side*(lane*Math.Min(MatchTuning.LaneOffset,travel*1.3f)),.85f);
+                    var line=point-m.Ball;
+                    float length=line.Length();
+                    var unit=Unit(line,aim);
+                    float clear=3,space=6;
+                    for(int j=(1-p.Team)*11;j<(2-p.Team)*11;j++)
+                    {
+                        var rival=m.Players[j];
+                        float t=Bound(Vector2.Dot(rival.Position-m.Ball,unit)/pace,0,travel);
+                        var predicted=rival.Position+Limit(rival.Velocity*Math.Min(t,.45f),2);
+                        float along=Bound(Vector2.Dot(predicted-m.Ball,unit),0,length);
+                        clear=Math.Min(clear,Vector2.Distance(predicted,m.Ball+unit*along));
+                        space=Math.Min(space,Vector2.Distance(point,predicted));
+                    }
+                    float score=preference+Math.Min(2,clear)*3+.55f*space-.45f*Math.Abs(lane);
+                    if(score<=best) continue;
+                    best=score;
+                    plan=new Run{Player=i,Point=point,Seconds=Math.Max(.10f,length/pace)};
+                }
+            }
+            return plan;
+        }
+
         static float Travel(float range)
         {
             // Solve s = arrivalSpeed * t + drag * t²/2 backwards from the meeting point.
-            float arrivalSpeed = Bound(8 + range*.15f, 9, 14);
+            float arrivalSpeed = Bound(9 + range*.18f, MatchTuning.ThroughArrivalMin, MatchTuning.ThroughArrivalMax);
             return Math.Max(.22f, 2*range/(arrivalSpeed +
                 (float)Math.Sqrt(arrivalSpeed*arrivalSpeed + 2*MatchTuning.RollDrag*range)));
         }
@@ -96,7 +144,8 @@ namespace Footera
             float range=centre.Length();
             float depth=Math.Abs(centre.X);
             float angle=depth/Math.Max(1,range);
-            float speed=(low?19:finesse?18:22)+power*(low?13:finesse?10:17);
+            float chance=Bound((18-range)/12,0,1)*angle;
+            float speed=(low?19:finesse?18:22)+power*(low?13:finesse?10:17)+chance*1.8f;
             var keeper=m.Players[(1-p.Team)*11];
             float pressure=Vector2.Distance(p.Position,m.Players[m.Nearest(1-p.Team,p.Position)].Position);
             float preferred=Bound(aim.Y*3.2f,-3.2f,3.2f);
@@ -130,7 +179,10 @@ namespace Footera
                     float reach=goalie?.64f+Bound(t-MatchTuning.Reaction,0,.34f)*MatchTuning.DiveSpeed:
                         d.Team==p.Team?.37f:.52f;
                     float clearance=Math.Max(lateral-reach,height-(goalie?2.1f:1.65f));
-                    obstruction=Math.Max(obstruction,Bound(1.8f-clearance,0,3.5f)*(goalie?1.25f:1));
+                    float risk=Bound(1.8f-clearance,0,3.5f)*(goalie?1.25f:1);
+                    // An ally already exiting the lane is less costly than a set defender.
+                    if(d.Team==p.Team && t>.16f && lateral>reach) risk*=.55f;
+                    obstruction=Math.Max(obstruction,risk);
                 }
                 float score=-obstruction*2.8f - Math.Abs(preferred-point.Y)*(.13f+.36f*Math.Abs(aim.Y))
                     + .14f*Math.Min(5,Math.Abs(point.Y-keeper.Position.Y));
@@ -140,7 +192,7 @@ namespace Footera
             float excess=Math.Max(0,range-16);
             float error=.20f+excess*excess*.0065f+(1-angle)*.9f+
                 Math.Max(0,2-pressure)*.54f+Math.Max(0,p.Velocity.Length()-5)*.14f;
-            target.Y+=variation*error*(finesse?.67f:1)*(.74f+.47f*power);
+            target.Y+=variation*error*(1-.25f*chance)*(finesse?.67f:1)*(.74f+.47f*power);
             return new Strike{Velocity=Unit(target-m.Ball,p.Facing)*launch,Lift=lift};
         }
     }

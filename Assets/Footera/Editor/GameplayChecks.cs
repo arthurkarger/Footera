@@ -296,6 +296,59 @@ namespace Footera.Editor
                 m.Owner<0 && m.BallMode==BallState.Contest,"cut escapes, exposed ball can be poked free");
         }
 
+        static void CheckLateDirection()
+        {
+            var m=Fixture(new Vector2(12,0),Vector2.Zero);
+            m.Players[8].Position=new Vector2(0,11);
+            m.Step(Tick,new Commands{Pass=true,Move=Vector2.UnitX});
+            Require(m.Owner==9 && m.PreparingPass,"kick can still be redirected before plant");
+            for(int i=0;i<4 && m.Owner==9;i++) m.Step(Tick,new Commands{Move=Vector2.UnitY});
+            Require(m.IntendedReceiver==8 && m.BallMode==BallState.GroundPass,"final stick direction selects teammate");
+
+            m=Fixture(new Vector2(12,0),Vector2.Zero);
+            m.Step(Tick,new Commands{Pass=true,Move=Vector2.UnitX});
+            m.Step(Tick,new Commands{Shoot=true,ShotPower=.7f,Move=Vector2.UnitY});
+            Require(m.BallMode==BallState.Shot && !m.PreparingPass,"shot can interrupt pass preparation");
+        }
+
+        static void CheckFirstTimeChain()
+        {
+            var m=Fixture(new Vector2(10,0),Vector2.Zero);
+            m.Pass(9,Vector2.UnitX);
+            for(int link=0;link<3;link++)
+            {
+                int next=m.IntendedReceiver;
+                int previous=m.LastPasser;
+                var aim=m.Players[previous].Position-m.Players[next].Position;
+                m.Step(Tick,new Commands{Pass=true,Move=MatchModel.Unit(aim,Vector2.UnitX)});
+                for(int i=0;i<120 && m.LastPasser!=next;i++) m.Step(Tick,default);
+                Require(m.Owner<0 && m.LastPasser==next && m.IntendedReceiver==previous,
+                    "one-touch combination releases at contact");
+                Require(m.Players[next].Motion.Kind==MotionKind.FirstPass,"contact cue on one-touch pass");
+            }
+        }
+
+        static float MovingTouch(bool through,float side)
+        {
+            var m=Fixture(new Vector2(12,0),new Vector2(3,0));
+            m.Pass(9,Vector2.UnitX,through);
+            float initial=m.BallVelocity.Length();
+            var steer=new Commands{Move=new Vector2(.65f,side*.70f)};
+            for(int i=0;i<180 && m.Owner<0;i++) m.Step(Tick,steer);
+            Require(m.Owner==10 && m.BallMode==BallState.Receive,"moving receiver makes contact");
+            float speed=m.BallVelocity.Length();
+            Require(speed>1 && speed<initial && m.Players[10].Velocity.X>1,"impact retains forward momentum and cushions ball");
+            float lateral=m.Players[10].Position.Y;
+            for(int i=0;i<12;i++)
+            {
+                var previous=m.Ball;
+                m.Step(Tick,steer);
+                Require(m.Owner==10 && Vector2.Distance(previous,m.Ball)<.25f,"continuous oriented touch");
+            }
+            Require(m.BallVelocity.Y*side>.3f,"first touch follows exit direction");
+            return lateral;
+        }
+
         [MenuItem("Footera/Run gameplay checks")]
         public static void Run()
         {
@@ -339,6 +392,10 @@ namespace Footera.Editor
             CheckFirstTimeFinish();
             foreach(float angle in new[]{45f,90f,180f})
                 Require(CheckCut(angle,false)<CheckCut(angle,true),"close control turns faster than sprint");
+            CheckLateDirection();
+            CheckFirstTimeChain();
+            MovingTouch(false,1);
+            Require(MovingTouch(true,1)>MovingTouch(true,-1)+.12f,"manual adjustment changes through-ball approach");
             CheckChangeOfPace();
             CheckShield();
             CheckDuel(false);
