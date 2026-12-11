@@ -357,7 +357,8 @@ namespace Footera
                             target=p.Position+MatchModel.Unit(lateral,new Vector2(-axis.Y,axis.X))*3;
                     }
                     target=MatchModel.ClampField(target,1);
-                    bool urgent=role==Role.Press || role==Role.Receive || role==Role.Carry || role==Role.Keeper ||
+                    bool urgent=role==Role.Press || role==Role.Cover || Roles[i]==Role.Press || Roles[i]==Role.Cover ||
+                        role==Role.Receive || role==Role.Carry || role==Role.Keeper ||
                         preparingShot || shotInFlight || changed;
                     // Commit to an off-ball decision briefly, with immediate transitions for urgent tasks.
                     if(!urgent && commitment[i]>0 && Roles[i]!=role &&
