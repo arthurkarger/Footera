@@ -58,6 +58,43 @@ namespace Footera.Editor
             }
         }
 
+        // Force several formation players to share one nominal lane, on both sides.
+        // The tactical planner must spread their destinations rather than merely push bodies apart.
+        static void CheckCrowdedFormation()
+        {
+            for(int team=0;team<2;team++)
+            {
+                int sign=team==0?1:-1, start=team*11;
+                var m=new MatchModel();
+                var b=new TeamBrain();
+                m.Owner=start+9;
+                m.Ball=new Vector2(5,0)*sign;
+                for(int n=1;n<=10;n++)
+                {
+                    var p=m.Players[start+n];
+                    p.Position=new Vector2(5,(n-5)*.1f)*sign;
+                    p.Anchor=new Vector2(-20,0)*sign;
+                    p.Velocity=Vector2.Zero;
+                }
+                b.Plan(m,Tick);
+                int shape=0, spread=0;
+                for(int i=start+1;i<=start+10;i++)
+                {
+                    if(b.Roles[i]!=TeamBrain.Role.Shape && b.Roles[i]!=TeamBrain.Role.Hold) continue;
+                    shape++;
+                    bool separate=true;
+                    for(int j=start+1;j<=start+10;j++)
+                    {
+                        if(j==i || (b.Roles[j]!=TeamBrain.Role.Shape && b.Roles[j]!=TeamBrain.Role.Hold)) continue;
+                        if(Vector2.DistanceSquared(b.Target[i],b.Target[j])<2.25f) separate=false;
+                    }
+                    if(separate) spread++;
+                }
+                Require(shape>=3 && spread>=shape-1,"formation targets spread instead of stacking in one lane");
+                Require(b.Roles[m.Owner]==TeamBrain.Role.Carry,"spacing does not override the ball carrier");
+            }
+        }
+
         static void CheckAttackingChoices()
         {
             for(int team=0;team<2;team++)
