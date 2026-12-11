@@ -17,6 +17,8 @@ namespace Footera
         public Vector2 PressurePoint { get; private set; }
 
         readonly Vector2[] pursuitVelocity=new Vector2[22];
+        readonly Vector2[] desiredTarget=new Vector2[22];
+        readonly bool[] spacingPlaced=new bool[22];
         readonly float[] commitment=new float[22];
         readonly float[] nextDecision=new float[22];
         readonly bool[] reserved=new bool[22];
@@ -75,7 +77,7 @@ namespace Footera
                 if(reserved[i])
                 {
                     Roles[i]=p.Slot==0?Role.Keeper:i==manual?Role.Manual:Role.Hold;
-                    Target[i]=p.Position;
+                    Target[i]=desiredTarget[i]=p.Position;
                     Marked[i]=-1;
                 }
             }
@@ -92,6 +94,7 @@ namespace Footera
                 else if(m.BallMode==BallState.Shot && side==m.LastTouch) FollowShot(m,side);
                 else Defend(m,side,carrier,changed);
             }
+            for(int side=0;side<2;side++) SpreadTargets(m,side,team==side?carrier:-1);
             if(m.BallMode==BallState.Shot || (m.Owner>=0 && m.Attacking && m.ShotPowerPreview>0))
                 ClearShot(m);
             initial=false;
@@ -103,8 +106,81 @@ namespace Footera
                 commitment[id]=clock+.28f+((id%11)*7%9)*.027f;
             Roles[id]=role;
             Marked[id]=opponent;
-            Target[id]=ClampField(point,.5f);
+            Target[id]=desiredTarget[id]=ClampField(point,.5f);
             reserved[id]=true;
+        }
+
+        // Keep ball contests, assigned marks and the goalkeeper's lane authoritative.
+        // Lower-priority formation/support targets adapt around them, not around the ball alone.
+        static int SpacingPriority(Role role)
+        {
+            switch(role)
+            {
+                case Role.Support: case Role.Return: return 1;
+                case Role.Screen: case Role.Width: return 2;
+                case Role.Shape: case Role.Recover: case Role.Hold: return 3;
+                default: return 0;
+            }
+        }
+
+        void SpreadTargets(MatchModel m,int team,int carrier)
+        {
+            int start=team*11;
+            bool attacking=carrier>=0;
+            float sign=team==0?1:-1;
+            float onside=attacking?m.OnsideDepth(m.Players[carrier])-.65f:HalfLength;
+            for(int i=start;i<start+11;i++)
+            {
+                Target[i]=desiredTarget[i];
+                spacingPlaced[i]=SpacingPriority(Roles[i])==0 && !m.Players[i].SentOff;
+            }
+            for(int priority=1;priority<=3;priority++)
+            for(int i=start+1;i<start+11;i++)
+            {
+                var p=m.Players[i];
+                if(p.SentOff || p.Fallen>0 || SpacingPriority(Roles[i])!=priority) continue;
+                var origin=desiredTarget[i];
+                float minimum=priority==1?4.6f:priority==2?4.3f:4.0f;
+                // A screen must stay close to its opponent; other roles may occupy nearby free lanes.
+                float radius=Roles[i]==Role.Screen?2.4f:7.2f;
+                var best=origin;
+                float bestCost=SpacingCost(m,i,origin,origin,minimum);
+                if(bestCost>.001f)
+                {
+                    for(int ring=1;ring<=3;ring++)
+                    for(int lane=0;lane<8;lane++)
+                    {
+                        float angle=(float)(lane*Math.PI*.25);
+                        float range=radius*ring/3;
+                        var offset=new Vector2((float)Math.Cos(angle)*.70f,(float)Math.Sin(angle))*range;
+                        var candidate=ClampField(origin+offset,.8f);
+                        if(attacking) candidate.X=sign*Math.Min(onside,candidate.X*sign);
+                        candidate=ClampField(candidate,.8f);
+                        float cost=SpacingCost(m,i,candidate,origin,minimum);
+                        if(cost<bestCost-.0001f) {bestCost=cost;best=candidate;}
+                    }
+                }
+                Target[i]=best;
+                spacingPlaced[i]=true;
+            }
+        }
+
+        float SpacingCost(MatchModel m,int id,Vector2 candidate,Vector2 origin,float minimum)
+        {
+            var p=m.Players[id];
+            var shift=candidate-origin;
+            float cost=shift.X*shift.X*.13f+shift.Y*shift.Y*.075f;
+            for(int j=p.Team*11;j<(p.Team+1)*11;j++)
+            {
+                if(j==id || !spacingPlaced[j] || m.Players[j].SentOff) continue;
+                float distance=Vector2.Distance(candidate,Target[j]);
+                float overlap=Math.Max(0,minimum-distance);
+                cost+=overlap*overlap*5f;
+            }
+            // Preserve formation ordering: avoid crossing a teammate's original channel just to spread.
+            if(Math.Abs(p.Anchor.Y)>8 && Math.Sign(candidate.Y)!=Math.Sign(p.Anchor.Y) &&
+                Math.Sign(origin.Y)==Math.Sign(p.Anchor.Y)) cost+=2f;
+            return cost;
         }
 
         // The initiative to take a role depends on approach speed, balance and recent commitments.
@@ -158,7 +234,30 @@ namespace Footera
             // A close return option checks its run so the passing angle survives the next touch.
             float pace=role==Role.Return && gap<225 && Phases[p.Team]!=TeamPhase.Counter?.56f:
                 role==Role.Shape || role==Role.Width?.75f:1;
-            return Limit(delta*(urgent?1.4f:.67f),pace);
+            var direction=Limit(delta*(urgent?1.4f:.67f),pace);
+            // Local steering is secondary to tactical targets. Never repel a receiver or active challenger.
+            if(SpacingPriority(role)>0 && gap>.16f && id!=m.Owner && id!=m.IntendedReceiver)
+            {
+                var ahead=p.Position+Limit(p.Velocity*.18f,1.5f);
+                var avoidance=Vector2.Zero;
+                for(int j=p.Team*11+1;j<(p.Team+1)*11;j++)
+                {
+                    if(j==id || m.Players[j].SentOff || m.Players[j].Fallen>0) continue;
+                    var mate=m.Players[j];
+                    var diff=ahead-(mate.Position+Limit(mate.Velocity*.18f,1.5f));
+                    float distance=diff.Length();
+                    if(distance>=2.0f || distance<.001f) continue;
+                    // Sidestep only when approaching the teammate, preserving the assigned destination.
+                    var away=diff/distance;
+                    if(Vector2.Dot(direction,away)>=0) continue;
+                    var lateral=new Vector2(-direction.Y,direction.X);
+                    lateral=Unit(lateral,away);
+                    if(Vector2.Dot(lateral,away)<0) lateral=-lateral;
+                    avoidance+=lateral*((2f-distance)*.28f);
+                }
+                direction=Limit(direction+Limit(avoidance,.42f),pace);
+            }
+            return direction;
         }
     }
 }
