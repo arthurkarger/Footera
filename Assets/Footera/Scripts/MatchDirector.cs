@@ -29,7 +29,15 @@ namespace Footera
         Commands pending;
         const float Tick=1f/60f;
 
+        MainMenu menu;
+        bool returnToMenu;
+
         void Awake()
+        {
+            menu = new MainMenu();
+        }
+
+        void BeginMatch()
         {
             if(Application.isMobilePlatform) Input.multiTouchEnabled=true;
             match=new MatchModel();
@@ -65,6 +73,16 @@ namespace Footera
 
         void Update()
         {
+            if(returnToMenu)
+            {
+                UnityEngine.SceneManagement.SceneManager.LoadScene(gameObject.scene.name);
+                return;
+            }
+            if(match == null)
+            {
+                if(menu.StartRequested) BeginMatch();
+                return;
+            }
             var input=controls.Read(match,out bool replay);
             if(replay && match.State==Phase.Finished)
             {
@@ -197,7 +215,12 @@ namespace Footera
             broadcast.transform.LookAt(focus);
         }
 
-        void OnGUI() { if(match!=null) controls.Draw(match,broadcast); }
+        void OnGUI()
+        {
+            if(match==null) { menu.Draw(); return; }
+            controls.Draw(match,broadcast);
+            if(match.State==Phase.Finished && menu.DrawReturnButton()) returnToMenu=true;
+        }
         void OnDestroy()
         {
             audio?.Dispose();
