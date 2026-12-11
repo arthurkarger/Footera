@@ -9,13 +9,19 @@ Abra a raiz do projeto pelo Unity Hub, aguarde a importação e abra **Assets/Fo
 | Ação | PC | Android em paisagem |
 | --- | --- | --- |
 | Mover ou indicar a direção do passe | WASD ou setas | Analógico esquerdo |
+| Caminhar | Alt + movimento | Incline parcialmente o analógico |
 | Passar | Espaço | Passe |
-| Chutar | J | Chute |
+| Enfiada / lançamento | E / R | Enfiada / segure Correr e toque em Enfiada |
+| Chute forte | Segure e solte J | Segure e solte Chute |
+| Rasteira | Segure e solte I | Deslize para baixo ao soltar Chute |
+| Colocada | Segure L ao soltar J | Solte Chute acima do botão |
+| Cobertura | Segure Ctrl ao soltar J | Arraste Chute bem para cima (além de um botão) |
+| Sprint / proteger | Shift / L | Correr / Proteger |
 | Desarmar perto da bola | K | Desarme |
 | Trocar de marcador | Tab | Trocar |
 | Jogar novamente após o apito final | Enter | Jogar novamente |
 
-Aponte antes de passar para escolher um companheiro naquela direção. O controle troca para o destinatário. Solte o direcional para ele se aproximar da bola ou mova-o para disputar o passe. A direção lateral no chute ajusta a mira dentro da baliza. A bola livre pode ser dominada ou interceptada pelos dois times. Laterais, escanteios e tiros de meta usam reposição simplificada com a bola no pé.
+Aponte antes de passar para escolher um companheiro naquela direção. O controle troca para o destinatário. Durante a recepção, aponte e toque em passe ou chute para jogar de primeira. Para tabelar, aponte de volta para quem fez o passe. A direção lateral no chute ajusta a mira dentro da baliza. A bola livre pode ser dominada ou interceptada pelos dois times. Laterais, escanteios e tiros de meta usam reposição simplificada com a bola no pé.
 
 ## Build
 
@@ -25,4 +31,4 @@ O workflow manual **Actions > Build Footera > Run workflow** aceita Android ou S
 
 ## Desempenho
 
-O jogo solicita 60 FPS e simula a partida a 60 passos por segundo. A IA recalcula o posicionamento dez vezes por segundo. O campo usa uma malha estática e os atletas compartilham malhas e material. A taxa de quadros efetiva depende de medição no dispositivo.
+O jogo solicita 60 FPS e simula a partida a 60 passos por segundo. A IA recalcula o posicionamento aproximadamente oito vezes por segundo. O campo usa uma malha estática e os atletas compartilham malhas e material. A taxa de quadros efetiva depende de medição no dispositivo.

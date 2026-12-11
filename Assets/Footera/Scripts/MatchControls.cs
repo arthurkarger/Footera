@@ -45,6 +45,7 @@ namespace Footera
             };
             bool possession=model.Attacking && model.State==Phase.Playing;
             cmd.Through=Input.GetKeyDown(KeyCode.E);
+            cmd.Lob=Input.GetKeyDown(KeyCode.R);
             cmd.Pressure=Input.GetKey(KeyCode.K);
             if(Input.GetKeyDown(KeyCode.J)||Input.GetKeyDown(KeyCode.I))
             {
@@ -54,7 +55,7 @@ namespace Footera
             if(keyboardCharge && !possession) keyboardCharge=false;
             if(keyboardCharge && (Input.GetKeyUp(KeyCode.J)||Input.GetKeyUp(KeyCode.I)))
             {
-                cmd.Shoot=true; cmd.ShotPower=Power(); cmd.LowShot=lowCharge; keyboardCharge=false;
+                cmd.Shoot=true; cmd.ShotPower=Power(); cmd.LowShot=lowCharge; cmd.Finesse=cmd.Protect; cmd.Chip=Input.GetKey(KeyCode.LeftControl)||Input.GetKey(KeyCode.RightControl); keyboardCharge=false;
             }
             float x=(Held(KeyCode.D,KeyCode.RightArrow)?1:0)-(Held(KeyCode.A,KeyCode.LeftArrow)?1:0);
             float y=(Held(KeyCode.W,KeyCode.UpArrow)?1:0)-(Held(KeyCode.S,KeyCode.DownArrow)?1:0);
@@ -75,7 +76,7 @@ namespace Footera
                     }
                     else if(sprint.Contains(point)) sprintFinger=touch.fingerId;
                     else if(protect.Contains(point) && possession) protectFinger=touch.fingerId;
-                    else if(swap.Contains(point)) { if(possession) cmd.Through=true; else cmd.Switch=true; }
+                    else if(swap.Contains(point)) { if(possession) { if(sprintFinger>=0) cmd.Lob=true; else cmd.Through=true; } else cmd.Switch=true; }
                 }
                 bool ended=touch.phase==TouchPhase.Ended || touch.phase==TouchPhase.Canceled;
                 if(touch.fingerId==shotFinger && ended)
@@ -84,7 +85,8 @@ namespace Footera
                     {
                         cmd.Shoot=true; cmd.ShotPower=Power();
                         cmd.LowShot=point.y-action.center.y>30;
-                        cmd.Finesse=point.y-action.center.y < -30;
+                        cmd.Chip=point.y-action.center.y < -68;
+                        cmd.Finesse=!cmd.Chip && point.y-action.center.y < -30;
                     }
                     shotFinger=-1;
                 }
@@ -103,6 +105,8 @@ namespace Footera
             cmd.Pressure |= protectFinger>=0 && !possession;
             if(Mathf.Sqrt(x*x+y*y)<.12f) x=y=0;
             cmd.Move=MatchModel.Limit(new V2(x,y),1);
+            if(!tracking && (Input.GetKey(KeyCode.LeftAlt)||Input.GetKey(KeyCode.RightAlt)))
+                cmd.Move*=.43f;
             model.ShotPowerPreview=(keyboardCharge||shotFinger>=0)?Power():0;
             return cmd;
         }

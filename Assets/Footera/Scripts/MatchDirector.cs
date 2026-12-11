@@ -67,8 +67,8 @@ namespace Footera
             }
             pending.Move=input.Move;
             pending.Sprint=input.Sprint; pending.Protect=input.Protect; pending.Pressure=input.Pressure;
-            pending.Through|=input.Through;
-            if(input.Shoot) { pending.ShotPower=input.ShotPower; pending.LowShot=input.LowShot; pending.Finesse=input.Finesse; }
+            pending.Through|=input.Through; pending.Lob|=input.Lob;
+            if(input.Shoot) { pending.ShotPower=input.ShotPower; pending.LowShot=input.LowShot; pending.Finesse=input.Finesse; pending.Chip=input.Chip; }
             pending.Pass|=input.Pass; pending.Shoot|=input.Shoot;
             pending.Tackle|=input.Tackle; pending.Switch|=input.Switch;
             accumulated+=Mathf.Min(Time.deltaTime,.1f);
@@ -98,14 +98,21 @@ namespace Footera
             {
                 var p=match.Players[i];
                 var rotation=Quaternion.LookRotation(World(p.Facing));
+                if(p.SavePose>0)
+                    rotation = Quaternion.AngleAxis(-p.ContactDirection.Y*54*Mathf.Sin(Mathf.PI*p.SavePose/MatchTuning.DiveTime),Vector3.right)*rotation;
                 bodies[i].SetPositionAndRotation(World(V2.Lerp(previousPositions[i],p.Position,alpha)),dt>0?Quaternion.Slerp(bodies[i].rotation,rotation,1-Mathf.Exp(-24*dt)):rotation);
                 float speed=match.State==Phase.Playing?p.Velocity.Length():0;
                 strides[i]+=speed*dt*3.8f;
                 float angle=Mathf.Sin(strides[i])*Mathf.Min(speed*5,52);
                 float pose=p.SavePose>0?Mathf.Sin(p.SavePose/.32f*Mathf.PI)*65:p.KickPose>0?Mathf.Sin((1-p.KickPose/.28f)*Mathf.PI)*72:p.ReceivePose>0?Mathf.Sin(p.ReceivePose/.23f*Mathf.PI)*53:p.TacklePose>0?Mathf.Sin(p.TacklePose/.26f*Mathf.PI)*60:0;
                 float side=V2.Dot(p.ContactDirection,new V2(-p.Facing.Y,p.Facing.X));
-                legs[i,0].localRotation=Quaternion.Euler(Mathf.Lerp(angle,-pose,Mathf.Clamp01(pose/24)),0,pose*side*.35f);
-                legs[i,1].localRotation=Quaternion.Euler(-angle*(1-Mathf.Clamp01(pose/80)),0,0);
+                int reachingLeg=side>=0?1:0;
+                for(int j=0;j<2;j++)
+                {
+                    float walk=j==0?angle:-angle;
+                    float reach=j==reachingLeg?pose:0;
+                    legs[i,j].localRotation=Quaternion.Euler(Mathf.Lerp(walk,-reach,Mathf.Clamp01(reach/24)),0,-reach*side*.38f);
+                }
             }
             var ballTarget=World(V2.Lerp(previousBall,match.Ball,alpha),Mathf.Lerp(previousHeight,match.Height,alpha));
             var delta=ballTarget-ball.position;
