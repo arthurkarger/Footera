@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Footera.Editor
 {
-    public static class GameplayChecks
+    public static partial class GameplayChecks
     {
         const float Tick = 1f/60f;
         static void Require(bool value, string message)
@@ -762,6 +762,10 @@ namespace Footera.Editor
             CheckDuel(false);
             CheckDuel(true);
             CheckCollectiveAI();
+            CheckTeamShape();
+            CheckHelper();
+            CheckAttackingChoices();
+            CheckKeeperInitiative();
             CheckCorners();
             CheckAirContacts();
             CheckWingPlay();

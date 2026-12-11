@@ -45,10 +45,15 @@ O workflow manual **Actions > Build Footera > Run workflow** aceita Android ou S
 
 ## Desempenho
 
-O jogo solicita 60 FPS e simula a partida a 60 passos por segundo. A IA recalcula o posicionamento aproximadamente oito vezes por segundo. O campo usa uma malha estática e os atletas compartilham malhas e material. A taxa de quadros efetiva depende de medição no dispositivo.
+O jogo solicita 60 FPS e simula a partida a 60 passos por segundo. A IA reavalia as prioridades coletivas a cada 80 ms e quando muda a posse, a fase da bola ou o controle manual. Os ajustes de formação são escalonados por jogador. O campo usa uma malha estática e os atletas compartilham malhas e material. A taxa de quadros efetiva depende de medição no dispositivo.
 
 ## IA coletiva
-A IA avalia opções de apoio, espera, amplitude, infiltração, marcação e cobertura; mantém decisões por intervalos curtos e reorganiza papéis em mudanças de posse. A equipe adversária compara condução, passe, enfiada, lançamento e chute conforme espaço, pressão e trajetória. A simulação usa os sistemas de bola existentes. Os checks do editor incluem atribuição de pressão e transições; o balanceamento deve ser confirmado em partidas reais.
+
+Os dois times usam o mesmo planejamento. Um jogador pressiona a bola e outro cobre a jogada. Os demais acompanham infiltrações, fecham linhas de passe e recompõem a equipe. O goleiro compara o tempo de chegada à bola com o de atacantes e companheiros. Depois de um mergulho, precisa recuperar o equilíbrio.
+
+Na defesa, o analógico mantém o controle do jogador próximo à jogada. Se você soltar os comandos, ele volta a participar da marcação. Os companheiros podem iniciar um desarme mesmo enquanto você controla outro atleta. No ataque, procure as duas opções de apoio e observe a corrida de quem acabou de passar.
+
+No Editor, **Footera > Run gameplay checks** testa lances isolados, incluindo marcação, transições, tabelas, saídas e rebotes. **Footera > Run full match checks** simula seis partidas com entradas de teste e registra as tentativas de desarme dos companheiros, as interceptações da equipe e os chutes adversários. Esses comandos não medem a taxa de quadros do aparelho.
 
 ## Áudio do estádio
 Torcida ambiente em loop com intensidade contextual, reações a gols e oportunidades, passes, chutes, domínios, passos, quique, trave, rede e apitos. Os efeitos são sintetizados localmente uma vez no início da partida, sem downloads ou dependências adicionais. São provisórios e podem ser trocados por gravações originais/licenciadas. O áudio observa eventos da simulação sem alterar a jogabilidade.

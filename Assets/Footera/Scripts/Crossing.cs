@@ -146,7 +146,7 @@ namespace Footera
             return true;
         }
 
-        internal bool Cross(int id,Vector2 aim,float power,bool low,bool corner=false,bool high=false)
+        internal bool Cross(int id,Vector2 aim,float power,bool low,bool corner=false,bool high=false,int chosen=-1)
         {
             if(Owner!=id) return false;
             var p=Players[id];
@@ -163,7 +163,7 @@ namespace Footera
             for(int i=p.Team*11+1;i<(p.Team+1)*11;i++)
             {
                 var mate=Players[i];
-                if(mate.SentOff || i==id || (corner && i==shortOption) || Math.Abs(mate.Position.Y)>21 ||
+                if((chosen>=0 && i!=chosen) || mate.SentOff || i==id || (corner && i==shortOption) || Math.Abs(mate.Position.Y)>21 ||
                     mate.Position.X*sign<(early?19:27)) continue;
                 float travel=Bound(Vector2.Distance(Ball,mate.Position)/(low?24:20),.45f,2.1f);
                 var predicted=mate.Position+Limit(mate.Velocity*travel*.64f,5);

@@ -198,14 +198,8 @@ namespace Footera
             else advantageTime-=dt;
         }
 
-        // Freeze eligibility at the teammate's touch. A deflection or save keeps this snapshot.
-        void RecordPlay(int id)
+        internal float OnsideDepth(Footballer p)
         {
-            OffsideMask=0;
-            bool exempt=id==exemptPasser;
-            exemptPasser=-1;
-            if(exempt) return;
-            var p=Players[id];
             float first=-HalfLength, second=-HalfLength;
             foreach(var rival in Players)
             {
@@ -214,7 +208,18 @@ namespace Footera
                 if(depth>first) {second=first;first=depth;}
                 else second=Math.Max(second,depth);
             }
-            float limit=Math.Max(0,Math.Max(second,Ball.X*p.Attack));
+            return Math.Max(0,Math.Max(second,Ball.X*p.Attack));
+        }
+
+        // Freeze eligibility at the teammate's touch. A deflection or save keeps this snapshot.
+        void RecordPlay(int id)
+        {
+            OffsideMask=0;
+            bool exempt=id==exemptPasser;
+            exemptPasser=-1;
+            if(exempt) return;
+            var p=Players[id];
+            float limit=OnsideDepth(p);
             for(int i=p.Team*11;i<(p.Team+1)*11;i++)
                 if(i!=id && !Players[i].SentOff && Players[i].Position.X*p.Attack>limit+.001f)
                     OffsideMask|=1<<i;

@@ -76,7 +76,7 @@ namespace Footera
                 (kicker==id && reclaimDelay>0)) return;
             bool keeper=p.Slot==0 && InKeeperArea(p,drop) && LastTouch!=p.Team;
             if(BallMode==BallState.Shot && (!keeper || Math.Abs(drop.Y)>GoalHalf+.4f || p.KeeperCommitted)) return;
-            if(keeper && (p.KeeperDiveLeft>0 || Vector2.DistanceSquared(p.Position,drop)>5)) return;
+            if(keeper && (FlightTime<MatchTuning.Reaction || p.KeeperDiveLeft>0 || Vector2.DistanceSquared(p.Position,drop)>5)) return;
             if(intendedReceiver==id && !Crossing && intent.Type==KickType.None) return;
             float error=Vector2.Distance(drop,p.Position+p.Velocity*dropTime);
             if(error>1.42f || Vector2.Distance(p.Position,drop)>dropTime*MatchTuning.Sprint+.45f) return;
@@ -136,7 +136,7 @@ namespace Footera
             bool head=relative>=1.47f;
             bool shot=request && intent.Type==KickType.Shot;
             bool close=p.Position.X*p.Attack>32 && Math.Abs(p.Position.Y)<16;
-            bool finish=shot || (!request && p.Team==1 && close && !defending);
+            bool finish=shot || (!request && id!=Selected && close && !defending);
             var forward=new Vector2(p.Attack,0);
             var incoming=Unit(-BallVelocity,p.Facing);
             float balance=Bound(.82f+.15f*Vector2.Dot(p.Facing,incoming)+.055f*p.Jump.Velocity
@@ -162,7 +162,7 @@ namespace Footera
                 ReleaseAerial(id,head?MotionKind.Header:MotionKind.Volley,Unit(line,forward)*pace,lift,true);
                 return true;
             }
-            if((request && !shot && (head || relative<1.05f)) || (head && !request && p.Team==1))
+            if((request && !shot && (head || relative<1.05f)) || (head && !request && id!=Selected))
             {
                 var direction=request?Unit(intent.Aim,forward):forward;
                 var run=AttackingKicks.Ground(this,id,direction);

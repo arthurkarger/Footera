@@ -14,7 +14,7 @@ namespace Footera
             public float Seconds;
         }
 
-        public static Run Ground(MatchModel m,int passer,Vector2 stick)
+        public static Run Ground(MatchModel m,int passer,Vector2 stick,int chosen=-1)
         {
             var p=m.Players[passer];
             float force=Bound(stick.Length(),0,1);
@@ -25,7 +25,7 @@ namespace Footera
             Run plan=default;
             for(int i=p.Team*11;i<p.Team*11+11;i++)
             {
-                if(i==passer) continue;
+                if(i==passer || (chosen>=0 && i!=chosen)) continue;
                 if(m.Players[i].SentOff) continue;
                 var mate=m.Players[i];
                 float range=Vector2.Distance(m.Ball,mate.Position);
@@ -82,7 +82,7 @@ namespace Footera
                 velocityGain*(seconds-.5f*accelerating),1.1f);
         }
 
-        public static Run Through(MatchModel m,int passer,Vector2 aim)
+        public static Run Through(MatchModel m,int passer,Vector2 aim,int chosen=-1)
         {
             var p=m.Players[passer];
             var forward=new Vector2(p.Attack,0);
@@ -91,7 +91,7 @@ namespace Footera
             Run plan=default;
             for(int i=p.Team*11+1;i<(p.Team+1)*11;i++)
             {
-                if(i==passer) continue;
+                if(i==passer || (chosen>=0 && i!=chosen)) continue;
                 if(m.Players[i].SentOff) continue;
                 var runner=m.Players[i];
                 var natural=Unit(forward*.66f+Unit(runner.Velocity,forward)*.44f+aim*.28f,forward);

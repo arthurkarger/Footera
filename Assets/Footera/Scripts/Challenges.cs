@@ -68,17 +68,22 @@ namespace Footera
             bool behind=Vector2.Dot(runner.Facing,Unit(p.Position-runner.Position,axis))<-.5f;
             float alignment=Vector2.Dot(p.Facing,axis);
             float anticipation=Bound(closing*.29f,0,3.75f);
-            bool canRead=marker!=Selected && challengeLock<=0 && p.Tackle.Recovery<=0 &&
+            bool canRead=!p.SentOff && p.Tackle.Recovery<=0 &&
                 p.Fallen<=0 && !p.Jump.Active && closing> -2 && distance<1.55f+anticipation &&
                 alignment>.58f && !(behind && (p.Cautions>0 || distance>1.1f));
             if(!canRead) { p.Tackle.ReadTime=0;return; }
             p.Tackle.ReadTime+=dt;
-            if(p.Tackle.ReadTime<MatchTuning.Reaction) return;
+            if(challengeLock>0 || p.Tackle.ReadTime<MatchTuning.Reaction) return;
             var predicted=delta+(runner.Velocity-p.Velocity)*.115f;
             float across=Math.Abs(axis.X*predicted.Y-axis.Y*predicted.X);
             bool slide=distance>1.48f && distance<2.65f && closing>2 && closing<13 && !behind &&
                 p.Cautions==0 && !InKeeperArea(p,Ball) && runner.Velocity.LengthSquared()>15 &&
                 across<.65f && alignment>.74f && Vector2.Dot(axis,predicted)>.26f;
+            // A booked or wrong-footed player stays upright and screens if the runner
+            // is likely to be between the ball and the tackler at foot extension.
+            bool exposed=Vector2.Dot(Ball-runner.Position,p.Position-runner.Position)>0;
+            if(!exposed && (behind || p.Cautions>0 || InKeeperArea(p,Ball))) return;
+            if(slide && (closing>10 || !exposed || p.Velocity.LengthSquared()>49)) return;
             if(slide || distance<1.55f)
                 p.Tackle.Begin(p,Owner,delta+Limit(runner.Velocity*.10f,.42f),slide,Height);
         }
