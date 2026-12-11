@@ -764,6 +764,7 @@ namespace Footera.Editor
             CheckCollectiveAI();
             CheckMobileGestures();
             CheckTeamShape();
+            CheckCrowdedFormation();
             CheckHelper();
             CheckAttackingChoices();
             CheckKeeperInitiative();
