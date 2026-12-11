@@ -77,10 +77,16 @@ namespace Footera
             var sight=ball-position; sight.y=0;
             bool tracking=p.Slot==0 || (match.Owner!=id && sight.sqrMagnitude<45 && (speed<5.4f || (sight.sqrMagnitude<22 && Vector3.Dot(v,sight)<0)));
             if(tracking && sight.sqrMagnitude>.05f) facing=sight.normalized;
+            if(p.Tackle.Active) facing=World(p.Tackle.Direction);
             var rotation=Quaternion.LookRotation(facing);
             float yaw=Mathf.DeltaAngle(Root.eulerAngles.y,rotation.eulerAngles.y);
             Root.SetPositionAndRotation(position,reset?rotation:Quaternion.RotateTowards(Root.rotation,rotation,dt*510));
             phase=Mathf.Repeat(phase+travel.magnitude/StrideMath.Length(speed),1);
+            if(match.Owner==id && match.State==Phase.Playing)
+            {
+                float phaseError=Mathf.Repeat(p.Dribble.Phase-phase+.5f,1)-.5f;
+                phase=Mathf.Repeat(phase+Mathf.Clamp(phaseError,-dt*3,dt*3),1);
+            }
             breath+=dt*3.6f;
             if(reset)
             {
@@ -108,9 +114,12 @@ namespace Footera
                     var local=Root.InverseTransformPoint(contact);
                     impactOrigin=position;
                     if(prep<.25f || !Kick(action)) activeFoot=Mathf.Abs(local.x)>.11f?(local.x<0?0:1):(phase<.5f?1:0);
+                    if(action==MotionKind.Touch) activeFoot=p.Dribble.TouchFoot;
                     supportAtImpact=Ground(bones[activeFoot==0?8:5].position);
                 }
             }
+            if(p.Tackle.Active && (action==MotionKind.Tackle || action==MotionKind.Slide))
+                contact=position+World(p.Tackle.Direction)*p.Tackle.Extension+Vector3.up*MatchModel.BallRadius;
             bool close=id==match.Selected || (ball-position).sqrMagnitude<115 || age<duration;
             float distance=(camera-position).sqrMagnitude;
             float interval=close?0:distance>3000?1f/15:1f/30;
@@ -137,6 +146,8 @@ namespace Footera
                 hips.localPosition+=new Vector3(flank*.32f*extension,Mathf.Sin(Mathf.PI*t)*.075f,0);
             var chest=bones[1];
             chest.localRotation*=Quaternion.Euler(lean+keeper*9+prep*7+carry*(3+speed*.45f),turn-prep*flank*19,turn*.45f);
+            if(carry>0 && p.Dribble.Shield>0)
+                chest.localRotation*=Quaternion.Euler(3*p.Dribble.Shield,(p.Dribble.TouchFoot==1?-1:1)*18*p.Dribble.Shield,0);
             var look=Root.InverseTransformDirection(ball-bones[2].position);
             bones[2].localRotation*=Quaternion.Euler(Mathf.Clamp(-Mathf.Atan2(look.y,new Vector2(look.x,look.z).magnitude)*Mathf.Rad2Deg,-18,21),
                 Mathf.Clamp(Mathf.Atan2(look.x,look.z)*Mathf.Rad2Deg,-45,45),0);

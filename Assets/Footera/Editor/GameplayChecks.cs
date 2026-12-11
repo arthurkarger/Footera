@@ -202,6 +202,100 @@ namespace Footera.Editor
             }
         }
 
+        static int CheckCut(float angle,bool sprint)
+        {
+            var m=Fixture(new Vector2(-20,22),Vector2.Zero);
+            float amplitude=sprint?1:.55f;
+            var input=new Commands {Move=Vector2.UnitX*amplitude,Sprint=sprint};
+            for(int i=0;i<60;i++) m.Step(Tick,input);
+            float radians=angle*(float)Math.PI/180;
+            var heading=new Vector2((float)Math.Cos(radians),(float)Math.Sin(radians));
+            input.Move=heading*amplitude;
+            int aligned=0;
+            var before=m.Players[9].Velocity;
+            for(int i=0;i<60;i++)
+            {
+                var oldBall=m.Ball;
+                m.Step(Tick,input);
+                var velocity=m.Players[9].Velocity;
+                if(i==0) Require(Vector2.Distance(velocity,before)>.01f,"cut responds on first step");
+                if(aligned==0 && Vector2.Dot(MatchModel.Unit(velocity,Vector2.Zero),heading)>.97f)
+                    aligned=i+1;
+                Require(m.Owner==9 && Vector2.Distance(m.Ball,m.Players[9].Position)<1.45f,"cut keeps ball in reach");
+                Require(Vector2.Distance(m.Ball,oldBall)<.25f,"cut rolls ball continuously");
+            }
+            Require(aligned>0 && aligned<35,"turn completes");
+            return aligned;
+        }
+
+        static void CheckChangeOfPace()
+        {
+            var m=Fixture(new Vector2(-20,22),Vector2.Zero);
+            for(int i=11;i<22;i++) m.Players[i].Position=new Vector2(-45,15+(i-11));
+            var carrier=m.Players[9];
+            float[] speeds=new float[3],gaps=new float[3];
+            for(int stage=0;stage<3;stage++)
+            {
+                var input=new Commands {Move=Vector2.UnitX*(stage==1?1:.25f),Sprint=stage==1};
+                for(int i=0;i<90;i++)
+                {
+                    m.Step(Tick,input);
+                    Require(m.Owner==9,"change of pace retains possession");
+                    if(i>=60) gaps[stage]+=Vector2.Distance(m.Ball,carrier.Position)/30;
+                }
+                speeds[stage]=carrier.Velocity.Length();
+            }
+            Require(speeds[1]>7 && speeds[0]<2 && speeds[2]<2,"stick controls acceleration and braking");
+            Require(gaps[0]<.65f && gaps[1]>gaps[0]+.18f && gaps[2]<.65f,"long sprint touch and close walking touch");
+        }
+
+        static void CheckShield()
+        {
+            foreach(int side in new[]{-1,1})
+            {
+                var m=Fixture(new Vector2(-20,22),Vector2.Zero);
+                var runner=m.Players[9];
+                m.Players[16].Position=runner.Position+new Vector2(-1,side*.85f);
+                for(int i=0;i<11;i++) m.Step(Tick,default);
+                Require(m.Owner==9 && runner.Dribble.Shield>.2f,"nearby pressure engages shielding");
+                Require((m.Ball.Y-runner.Position.Y)*side<0,"carrier keeps ball on far side");
+            }
+        }
+
+        static void CheckDuel(bool cut)
+        {
+            var m=new MatchModel();
+            while(m.State==Phase.Restart) m.Step(Tick,default);
+            for(int i=0;i<22;i++)
+                m.Players[i].Position=new Vector2(i<11?-37:39,(i%11-5)*5);
+            var runner=m.Players[9];
+            runner.Position=Vector2.Zero;
+            runner.Facing=Vector2.UnitX;
+            m.Ball=new Vector2(.4f,0);
+            for(int i=0;i<70;i++) m.Step(Tick,new Commands {Move=Vector2.UnitX*.24f});
+            var marker=m.Players[16];
+            marker.Position=m.Ball+new Vector2(1.42f,0);
+            marker.Facing=-Vector2.UnitX;
+            marker.Velocity=Vector2.Zero;
+            int committed=-1;
+            Vector2 direction=Vector2.Zero;
+            for(int i=0;i<65 && m.Owner==9;i++)
+            {
+                if(marker.Tackle.Active && committed<0)
+                {
+                    committed=i;
+                    direction=marker.Tackle.Direction;
+                }
+                if(marker.Tackle.Active && i-committed<16)
+                    Require(marker.Tackle.Direction==direction,"committed foot keeps its direction");
+                var move=cut && committed>=0?Vector2.UnitY:Vector2.UnitX;
+                m.Step(Tick,new Commands {Move=move*(committed>=0?1:.24f)});
+            }
+            Require(committed>=9,"defender reads the carrier before tackling");
+            Require(cut ? m.Owner==9 && runner.Position.Y>marker.Position.Y+1 :
+                m.Owner<0 && m.BallMode==BallState.Contest,"cut escapes, exposed ball can be poked free");
+        }
+
         [MenuItem("Footera/Run gameplay checks")]
         public static void Run()
         {
@@ -243,6 +337,12 @@ namespace Footera.Editor
             CheckCrossGoal(1,false);
             CheckCrossGoal(-1,true);
             CheckFirstTimeFinish();
+            foreach(float angle in new[]{45f,90f,180f})
+                Require(CheckCut(angle,false)<CheckCut(angle,true),"close control turns faster than sprint");
+            CheckChangeOfPace();
+            CheckShield();
+            CheckDuel(false);
+            CheckDuel(true);
             Debug.Log("Footera gameplay checks passed.");
         }
     }

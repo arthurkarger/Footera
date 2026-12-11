@@ -6,6 +6,7 @@ namespace Footera
     public sealed class TeamBrain
     {
         public readonly Vector2[] Target = new Vector2[22];
+        public Vector2 PressurePoint { get; private set; }
         public readonly int[] Presser = new int[2];
         float untilPlan;
         public void Reset() => untilPlan = 0;
@@ -16,6 +17,7 @@ namespace Footera
             if (untilPlan > 0) return;
             untilPlan = MatchTuning.TacticalInterval;
             var ball = m.Ball;
+            PressurePoint=MatchModel.ClampField(ball+m.BallVelocity*.15f,.6f);
             for (int team = 0; team < 2; team++)
             {
                 int carrierId = m.Owner >= 0 ? m.Owner : m.IntendedReceiver;

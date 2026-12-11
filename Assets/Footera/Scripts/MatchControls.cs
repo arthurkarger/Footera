@@ -59,6 +59,11 @@ namespace Footera
             }
             float x=(Held(KeyCode.D,KeyCode.RightArrow)?1:0)-(Held(KeyCode.A,KeyCode.LeftArrow)?1:0);
             float y=(Held(KeyCode.W,KeyCode.UpArrow)?1:0)-(Held(KeyCode.S,KeyCode.DownArrow)?1:0);
+            if(!Application.isMobilePlatform && x==0 && y==0)
+            {
+                x=Input.GetAxisRaw("Horizontal");
+                y=Input.GetAxisRaw("Vertical");
+            }
             bool tracking=false;
             for(int i=0;i<Input.touchCount;i++)
             {
