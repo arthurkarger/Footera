@@ -10,6 +10,7 @@ namespace Footera
         readonly AudioSource ambience, reactions, effects, referee;
         readonly AudioClip crowd, cheer, gasp, whistle, fullTime, net, post, bounce, step;
         readonly AudioClip[] taps=new AudioClip[3], kicks=new AudioClip[3], shots=new AudioClip[3];
+        readonly AudioClip[] recordedPass=new AudioClip[2], recordedShot=new AudioClip[2], recordedReceive=new AudioClip[2], recordedBounce=new AudioClip[2], recordedPost=new AudioClip[2];
         readonly uint[] motion=new uint[22];
         readonly System.Random variation=new System.Random(8701);
         Phase phase;
@@ -51,6 +52,11 @@ namespace Footera
                 kicks[i]=Impact("Passe "+i,.14f,112+i*12,.39f,(uint)(72+i),0);
                 shots[i]=Impact("Chute "+i,.20f,82+i*11,.43f,(uint)(155+i),0);
             }
+            LoadPair(recordedPass,"Pass");
+            LoadPair(recordedShot,"Shot");
+            LoadPair(recordedReceive,"Receive");
+            LoadPair(recordedBounce,"Bounce");
+            LoadPair(recordedPost,"Post");
             ambience.clip=crowd;
             ambience.loop=true;
             ambience.volume=recordedCrowd?.48f:.18f;
@@ -92,6 +98,15 @@ namespace Footera
         }
 
         AudioClip Pick(AudioClip[] clips) => clips[variation.Next(clips.Length)];
+        static void LoadPair(AudioClip[] clips,string name)
+        {
+            for(int i=0;i<clips.Length;i++) clips[i]=Resources.Load<AudioClip>("Audio/"+name+(i+1));
+        }
+        AudioClip RecordedOr(AudioClip[] clips,AudioClip fallback)
+        {
+            int i=variation.Next(clips.Length);
+            return clips[i]!=null?clips[i]:clips[1-i]!=null?clips[1-i]:fallback;
+        }
 
         void React(AudioClip clip,float volume,float energy)
         {
@@ -129,13 +144,13 @@ namespace Footera
             if(m.PostSoundSequence!=postSequence)
             {
                 postSequence=m.PostSoundSequence;
-                Effect(post,.70f);
+                Effect(RecordedOr(recordedPost,post),.70f);
                 React(gasp,.50f,.85f);
             }
             if(m.BounceSoundSequence!=bounceSequence)
             {
                 bounceSequence=m.BounceSoundSequence;
-                Effect(bounce,.20f);
+                Effect(RecordedOr(recordedBounce,bounce),.26f);
             }
             for(int i=0;i<22;i++)
             {
@@ -147,23 +162,25 @@ namespace Footera
                 switch(action.Kind)
                 {
                     case MotionKind.Touch:
+                        if(touchCooldown<=0){Effect(Pick(taps),.24f,pan);touchCooldown=.08f;}
+                        break;
                     case MotionKind.Receive:
                     case MotionKind.Intercept:
-                        if(touchCooldown<=0){Effect(Pick(taps),.24f,pan);touchCooldown=.08f;}
+                        if(touchCooldown<=0){Effect(RecordedOr(recordedReceive,Pick(taps)),.33f,pan);touchCooldown=.08f;}
                         break;
                     case MotionKind.Pass:
                     case MotionKind.FirstPass:
                     case MotionKind.Through:
                     case MotionKind.Loft:
                     case MotionKind.Cross:
-                        Effect(Pick(kicks),.52f,pan);break;
+                        Effect(RecordedOr(recordedPass,Pick(kicks)),.52f,pan);break;
                     case MotionKind.Drive:
                     case MotionKind.Inside:
                     case MotionKind.Low:
                     case MotionKind.Chip:
                     case MotionKind.Volley:
                     case MotionKind.FirstShot:
-                        Effect(Pick(shots),.76f,pan);
+                        Effect(RecordedOr(recordedShot,Pick(shots)),.76f,pan);
                         if(Math.Abs(m.Ball.X)>25)React(gasp,.34f,.62f);
                         break;
                     case MotionKind.Parry:
@@ -355,6 +372,8 @@ namespace Footera
             foreach(var clip in new[]{cheer,gasp,whistle,fullTime,net,post,bounce,step})
                 if(clip!=null) UnityEngine.Object.Destroy(clip);
             foreach(var list in new[]{taps,kicks,shots})foreach(var clip in list)UnityEngine.Object.Destroy(clip);
+            foreach(var list in new[]{recordedPass,recordedShot,recordedReceive,recordedBounce,recordedPost})
+                foreach(var clip in list) if(clip!=null) Resources.UnloadAsset(clip);
         }
     }
 }
