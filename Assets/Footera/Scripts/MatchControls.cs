@@ -43,7 +43,9 @@ namespace Footera
                 Sprint=Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift),
                 Protect=Input.GetKey(KeyCode.L)
             };
-            bool possession=model.Owner==model.Selected && model.State==Phase.Playing;
+            bool possession=model.Attacking && model.State==Phase.Playing;
+            cmd.Through=Input.GetKeyDown(KeyCode.E);
+            cmd.Pressure=Input.GetKey(KeyCode.K);
             if(Input.GetKeyDown(KeyCode.J)||Input.GetKeyDown(KeyCode.I))
             {
                 if(possession) { keyboardCharge=true; chargeStart=Time.unscaledTime; lowCharge=Input.GetKeyDown(KeyCode.I); }
@@ -65,7 +67,7 @@ namespace Footera
                 {
                     if(model.State==Phase.Finished && again.Contains(point)) replay=true;
                     else if(pad.Contains(point) && stickFinger<0) stickFinger=touch.fingerId;
-                    else if(pass.Contains(point)) cmd.Pass=true;
+                    else if(pass.Contains(point)) { if(possession) cmd.Pass=true; else cmd.Switch=true; }
                     else if(action.Contains(point))
                     {
                         if(possession && shotFinger<0) { shotFinger=touch.fingerId; chargeStart=Time.unscaledTime; }
@@ -73,7 +75,7 @@ namespace Footera
                     }
                     else if(sprint.Contains(point)) sprintFinger=touch.fingerId;
                     else if(protect.Contains(point)) protectFinger=touch.fingerId;
-                    else if(swap.Contains(point)) cmd.Switch=true;
+                    else if(swap.Contains(point)) { if(possession) cmd.Through=true; else cmd.Switch=true; }
                 }
                 bool ended=touch.phase==TouchPhase.Ended || touch.phase==TouchPhase.Canceled;
                 if(touch.fingerId==shotFinger && ended)
@@ -81,7 +83,8 @@ namespace Footera
                     if(possession && touch.phase==TouchPhase.Ended)
                     {
                         cmd.Shoot=true; cmd.ShotPower=Power();
-                        cmd.LowShot=point.y-action.center.y>35;
+                        cmd.LowShot=point.y-action.center.y>30;
+                        cmd.Finesse=point.y-action.center.y < -30;
                     }
                     shotFinger=-1;
                 }
@@ -96,7 +99,8 @@ namespace Footera
             if(!possession) shotFinger=-1;
             if(Input.touchCount==0) { shotFinger=sprintFinger=protectFinger=-1; }
             cmd.Sprint |= sprintFinger>=0;
-            cmd.Protect |= protectFinger>=0;
+            cmd.Protect |= protectFinger>=0 && possession;
+            cmd.Pressure |= protectFinger>=0 && !possession;
             if(Mathf.Sqrt(x*x+y*y)<.12f) x=y=0;
             cmd.Move=MatchModel.Limit(new V2(x,y),1);
             model.ShotPowerPreview=(keyboardCharge||shotFinger>=0)?Power():0;
@@ -150,14 +154,14 @@ namespace Footera
                 Panel(pad,"",new Color(.04f,.08f,.10f,.46f),15,true);
                 var center=pad.center+stick*pad.width*.36f;
                 Panel(new Rect(center.x-25,center.y-25,50,50),"",new Color(1,1,1,.48f),15,true);
-                Panel(pass,"Passe",navy,16,true);
-                Panel(action,m.Owner==m.Selected?"Chute":"Desarme",navy,16,true);
-                Panel(swap,"Trocar",navy,15,true);
+                Panel(pass,m.Attacking?"Passe":"Trocar",navy,16,true);
+                Panel(action,m.Attacking?"Chute":"Desarme",navy,16,true);
+                Panel(swap,m.Attacking?"Enfiada":"Trocar",navy,13,true);
                 Panel(sprint,"Correr",sprintFinger>=0?new Color(.15f,.45f,.65f):navy,14,true);
-                Panel(protect,"Proteger",protectFinger>=0?new Color(.15f,.45f,.65f):navy,12,true);
+                Panel(protect,m.Attacking?"Proteger":"Pressão",protectFinger>=0?new Color(.15f,.45f,.65f):navy,12,true);
             }
             else Panel(new Rect(w/2-284,h-35,568,28),
-                "WASD · Espaço passe · J chute · I rasteiro · K desarme · Shift correr · L proteger · Tab troca",navy,11);
+                "WASD · Espaço passe · E enfiada · J chute · I rasteiro · K pressão · Shift correr · L proteger · Tab troca",navy,11);
             if(m.ShotPowerPreview>0)
             {
                 Panel(new Rect(w/2-66,h-67,132,13),"",navy,12);

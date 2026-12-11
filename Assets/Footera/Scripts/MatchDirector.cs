@@ -17,6 +17,11 @@ namespace Footera
         Transform ball, marker, shadow;
         Vector3 focus, followSpeed;
         float accumulated;
+        readonly V2[] previousPositions=new V2[22];
+        V2 previousBall;
+        float previousHeight;
+        int previousOwner;
+        Phase previousState;
         Commands pending;
         const float Tick=1f/60f;
 
@@ -47,6 +52,7 @@ namespace Footera
             broadcast.backgroundColor=new Color(.12f,.22f,.23f);
             broadcast.fieldOfView=37;
             broadcast.farClipPlane=170;
+            Capture();
             Present(0);
         }
 
@@ -57,44 +63,57 @@ namespace Footera
             {
                 match.NewMatch();
                 focus=followSpeed=Vector3.zero;
+                pending=new Commands();
+                Capture();
             }
             pending.Move=input.Move;
-            pending.Sprint=input.Sprint; pending.Protect=input.Protect;
-            if(input.Shoot) { pending.ShotPower=input.ShotPower; pending.LowShot=input.LowShot; }
+            pending.Sprint=input.Sprint; pending.Protect=input.Protect; pending.Pressure=input.Pressure;
+            pending.Through|=input.Through;
+            if(input.Shoot) { pending.ShotPower=input.ShotPower; pending.LowShot=input.LowShot; pending.Finesse=input.Finesse; }
             pending.Pass|=input.Pass; pending.Shoot|=input.Shoot;
             pending.Tackle|=input.Tackle; pending.Switch|=input.Switch;
             accumulated+=Mathf.Min(Time.deltaTime,.1f);
             while(accumulated>=Tick)
             {
+                Capture();
                 match.Step(Tick,pending);
-                pending=new Commands {Move=input.Move,Sprint=input.Sprint,Protect=input.Protect};
+                if(previousState!=match.State && match.State==Phase.Restart) Capture();
+                pending=new Commands {Move=input.Move,Sprint=input.Sprint,Protect=input.Protect,Pressure=input.Pressure};
                 accumulated-=Tick;
             }
             Present(Time.deltaTime);
+        }
+
+        void Capture()
+        {
+            for(int i=0;i<22;i++) previousPositions[i]=match.Players[i].Position;
+            previousBall=match.Ball; previousHeight=match.Height; previousOwner=match.Owner; previousState=match.State;
         }
 
         static Vector3 World(V2 p,float y=0) => new Vector3(p.X,y,p.Y);
 
         void Present(float dt)
         {
+            float alpha=dt<=0?1:Mathf.Clamp01(accumulated/Tick);
             for(int i=0;i<bodies.Length;i++)
             {
                 var p=match.Players[i];
                 var rotation=Quaternion.LookRotation(World(p.Facing));
-                bodies[i].SetPositionAndRotation(World(p.Position),dt>0?Quaternion.Slerp(bodies[i].rotation,rotation,1-Mathf.Exp(-24*dt)):rotation);
+                bodies[i].SetPositionAndRotation(World(V2.Lerp(previousPositions[i],p.Position,alpha)),dt>0?Quaternion.Slerp(bodies[i].rotation,rotation,1-Mathf.Exp(-24*dt)):rotation);
                 float speed=match.State==Phase.Playing?p.Velocity.Length():0;
                 strides[i]+=speed*dt*3.8f;
                 float angle=Mathf.Sin(strides[i])*Mathf.Min(speed*5,52);
-                float pose=p.KickPose>0?Mathf.Sin((1-p.KickPose/.28f)*Mathf.PI)*72:p.ReceivePose>0?Mathf.Sin(p.ReceivePose/.23f*Mathf.PI)*53:p.TacklePose>0?Mathf.Sin(p.TacklePose/.26f*Mathf.PI)*60:0;
-                legs[i,0].localRotation=Quaternion.Euler(Mathf.Lerp(angle,-pose,Mathf.Clamp01(pose/24)),0,0);
+                float pose=p.SavePose>0?Mathf.Sin(p.SavePose/.32f*Mathf.PI)*65:p.KickPose>0?Mathf.Sin((1-p.KickPose/.28f)*Mathf.PI)*72:p.ReceivePose>0?Mathf.Sin(p.ReceivePose/.23f*Mathf.PI)*53:p.TacklePose>0?Mathf.Sin(p.TacklePose/.26f*Mathf.PI)*60:0;
+                float side=V2.Dot(p.ContactDirection,new V2(-p.Facing.Y,p.Facing.X));
+                legs[i,0].localRotation=Quaternion.Euler(Mathf.Lerp(angle,-pose,Mathf.Clamp01(pose/24)),0,pose*side*.35f);
                 legs[i,1].localRotation=Quaternion.Euler(-angle*(1-Mathf.Clamp01(pose/80)),0,0);
             }
-            var ballTarget=World(match.Ball,match.Height);
+            var ballTarget=World(V2.Lerp(previousBall,match.Ball,alpha),Mathf.Lerp(previousHeight,match.Height,alpha));
             var delta=ballTarget-ball.position;
             if(delta.sqrMagnitude<16 && delta.sqrMagnitude>.000001f)
                 ball.Rotate(Vector3.Cross(Vector3.up,delta.normalized),delta.magnitude/MatchModel.BallRadius*Mathf.Rad2Deg,Space.World);
             ball.position=ballTarget;
-            shadow.position=World(match.Ball);
+            shadow.position=new Vector3(ballTarget.x,0,ballTarget.z);
             marker.position=bodies[match.Selected].position;
             var target=World(match.Ball)*.80f+bodies[match.Selected].position*.20f;
             target+=World(MatchModel.Limit(match.BallVelocity*.10f,2.8f));

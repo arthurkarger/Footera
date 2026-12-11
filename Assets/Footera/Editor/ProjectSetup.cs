@@ -55,8 +55,8 @@ namespace Footera.Editor
             QualitySettings.vSyncCount = 0;
             PlayerSettings.companyName = "Footera";
             PlayerSettings.productName = "Footera";
-            PlayerSettings.bundleVersion = "0.2.0";
-            PlayerSettings.Android.bundleVersionCode = 2;
+            PlayerSettings.bundleVersion = "0.2.1";
+            PlayerSettings.Android.bundleVersionCode = 3;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.footera.game");
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel23;
@@ -71,6 +71,7 @@ namespace Footera.Editor
 
         public static void Build()
         {
+            GameplayChecks.Run();
             Initialize();
             var args=Environment.GetCommandLineArgs();
             var i=Array.IndexOf(args,"-customBuildPath");
