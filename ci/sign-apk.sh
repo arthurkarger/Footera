@@ -32,11 +32,20 @@ mkdir -p "$(dirname "$output")"
   --ks-pass env:FOOTERA_KS_PASS --key-pass env:FOOTERA_KEY_PASS \
   --out "$output" "$input"
 unzip -tq "$output"
-"$signer" verify --print-certs "$output" > "$temp/cert.txt"
-expected="$(keytool -exportcert -alias "$alias" -keystore "$temp/footera.jks" -storepass:env FOOTERA_KS_PASS | sha256sum | cut -d' ' -f1)"
-actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$temp/cert.txt")"
-if [[ -z "$actual" || "$actual" != "$expected" ]]; then
-  echo "::error::APK signing certificate does not match the configured keystore."
+# Verify APK signature cryptographically, then compare actual DER certificates.
+"$signer" verify --print-certs --print-certs-pem "$output" > "$temp/cert.txt"
+keytool -exportcert -alias "$alias" -keystore "$temp/footera.jks" \
+  -storepass:env FOOTERA_KS_PASS -file "$temp/expected.der"
+# A single fixed signing key is required. Reject missing or additional certs.
+if ! awk '/^-----BEGIN CERTIFICATE-----\r?$/{n++; inside=1} inside {sub(/\r$/, ""); print} /^-----END CERTIFICATE-----\r?$/{inside=0} END{if(n!=1 || inside) exit 1}' "$temp/cert.txt" > "$temp/actual.pem"; then
+  echo "::error::Expected exactly one APK signing certificate in apksigner PEM output."
+  exit 1
+fi
+openssl x509 -in "$temp/actual.pem" -outform DER -out "$temp/actual.der"
+expected="$(sha256sum "$temp/expected.der" | cut -d' ' -f1)"
+actual="$(sha256sum "$temp/actual.der" | cut -d' ' -f1)"
+if ! cmp -s "$temp/expected.der" "$temp/actual.der"; then
+  echo "::error::APK signing certificate mismatch. Expected SHA-256: $expected; actual SHA-256: $actual"
   exit 1
 fi
 echo "APK verified; certificate SHA-256: $actual"
