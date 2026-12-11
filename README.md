@@ -1,33 +1,28 @@
 # Footera
 
-Projeto de futebol 3D offline, com gráficos simples, partidas 11 contra 11 e modo carreira planejado.
+Futebol 3D offline em Unity 6 (6000.0.83f1), C# e URP 17.0.4. Você controla o Azul contra o Coral em uma partida 11 × 11 de quatro minutos de bola em jogo. O relógio do placar representa 90 minutos. O aro amarelo identifica o jogador sob seu controle.
 
-## Ambiente
-- Unity 6.0 LTS: 6000.0.83f1
-- C# / URP 17.0.4
-- Android ARM64 e Windows x64; objetivo inicial de 60 FPS (a validar).
+## Jogar no Editor
 
-## Abrir localmente
-Clone o repositório. No Unity Hub, use Add > Add project from disk e selecione sua raiz.
-Instale a versão indicada e os módulos Android (SDK/NDK/OpenJDK) e Windows conforme necessário.
-Após a importação, use **Footera > Initialize project** para criar a configuração URP,
-materiais e a cena inicial de treino. Abra Assets/Footera/Scenes/Training.unity.
-Faça commit dos assets gerados e seus arquivos .meta, além das alterações em ProjectSettings e Packages/packages-lock.json.
-A cena inicial é estática: campo, câmera, luz, bola e 22 marcadores de jogadores, sem gameplay.
-Não apague os assets existentes ao inicializar novamente.
+Abra a raiz do projeto pelo Unity Hub, aguarde a importação e abra **Assets/Footera/Scenes/Match.unity**. Pressione **Play**. A configuração inicial do URP é criada na primeira importação. Para reaplicá-la, use **Footera > Initialize project**.
 
-## Build remoto
-Em Settings > Secrets and variables > Actions, configure UNITY_LICENSE, UNITY_EMAIL e UNITY_PASSWORD.
-Siga https://game.ci/docs/github/activation/ para licenciamento; nunca faça commit de credenciais.
-Em Actions > Build Footera > Run workflow, selecione Android ou StandaloneWindows64.
-O workflow inicializa o projeto e gera um APK de teste ou uma build para Windows.
-O APK usa a assinatura de desenvolvimento; uma assinatura permanente será necessária antes de publicar.
-A execução é manual para preservar recursos. Baixe os artifacts na página do run.
+| Ação | PC | Android em paisagem |
+| --- | --- | --- |
+| Mover ou indicar a direção do passe | WASD ou setas | Analógico esquerdo |
+| Passar | Espaço | Passe |
+| Chutar | J | Chute |
+| Desarmar perto da bola | K | Desarme |
+| Trocar de marcador | Tab | Trocar |
+| Jogar novamente após o apito final | Enter | Jogar novamente |
 
-## Escopo inicial
-1. Movimentação, bola, passes e chutes.
-2. IA de posicionamento, 11 contra 11 e regras.
-3. Clubes, competições, temporadas e modo carreira.
-4. Testes de desempenho no aparelho antes de ampliar gráficos ou sistemas.
+Aponte antes de passar para escolher um companheiro naquela direção. O controle troca para o destinatário. Solte o direcional para ele se aproximar da bola ou mova-o para disputar o passe. A direção lateral no chute ajusta a mira dentro da baliza. A bola livre pode ser dominada ou interceptada pelos dois times. Laterais, escanteios e tiros de meta usam reposição simplificada com a bola no pé.
 
-Esta base ainda precisa ser importada e compilada pela Unity para validar sua configuração.
+## Build
+
+Instale os módulos de Windows ou Android (SDK, NDK e OpenJDK) no Unity Hub. O projeto inclui a cena Match na lista de build. O alvo Android usa ARM64, IL2CPP e orientação horizontal.
+
+O workflow manual **Actions > Build Footera > Run workflow** aceita Android ou StandaloneWindows64. Configure UNITY_LICENSE, UNITY_EMAIL e UNITY_PASSWORD nos secrets conforme o licenciamento GameCI. O artifact contém o APK de desenvolvimento ou a pasta do executável Windows.
+
+## Desempenho
+
+O jogo solicita 60 FPS e simula a partida a 60 passos por segundo. A IA recalcula o posicionamento dez vezes por segundo. O campo usa uma malha estática e os atletas compartilham malhas e material. A taxa de quadros efetiva depende de medição no dispositivo.

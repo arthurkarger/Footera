@@ -9,7 +9,6 @@ namespace Footera
         {
             QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = 60;
-            Time.fixedDeltaTime = 1f / 50f;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
         }
     }
