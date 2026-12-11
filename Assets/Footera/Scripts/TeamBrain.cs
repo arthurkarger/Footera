@@ -87,13 +87,26 @@ namespace Footera
                             target = new Vector2(carrier.Position.X+8*p.Attack,Math.Sign(p.Anchor.Y)*28);
                         if (p.Slot>=9 && ball.X*p.Attack>28)
                             target = new Vector2((p.Slot==9?44:39)*p.Attack,(p.Slot==9?1:-1)*Math.Sign(ball.Y+.001f)*6);
+                        // The forward on the carrier's side can start between two defenders
+                        // as the carrier drives forward. The other striker remains available to feet.
+                        if (p.Slot>=9 && m.Owner==carrierId && carrier.Velocity.X*p.Attack>2.5f)
+                        {
+                            int partner=team*11+(p.Slot==9?10:9);
+                            float here=Math.Abs(p.Position.Y-carrier.Position.Y);
+                            float there=Math.Abs(m.Players[partner].Position.Y-carrier.Position.Y);
+                            if (partner==carrierId || here<there || (here==there && p.Slot==9))
+                                target=ChannelRun(m,p,carrier,target);
+                        }
                         int mate=m.Nearest(team,target,i,true);
                         var gap=target-m.Players[mate].Position;
                         if(gap.LengthSquared()<16) target+=MatchModel.Unit(gap,p.Facing)*2.8f;
                     }
-                    if (m.BallMode==BallState.Shot && team==m.LastTouch && i!=m.LastPasser)
+                    bool preparingShot = m.Owner >= 0 && team == 0 && m.Attacking && m.ShotPowerPreview > 0;
+                    bool shotInFlight = m.BallMode==BallState.Shot && team==m.LastTouch;
+                    if ((preparingShot || shotInFlight) && i!=(preparingShot ? m.Owner : m.LastPasser))
                     {
-                        var axis=MatchModel.Unit(m.BallVelocity,Vector2.UnitX);
+                        var line = preparingShot ? new Vector2(MatchModel.HalfLength*p.Attack,0)-ball : m.BallVelocity;
+                        var axis=MatchModel.Unit(line,Vector2.UnitX);
                         var offset=p.Position-ball;
                         float ahead=Vector2.Dot(offset,axis);
                         var lateral=offset-axis*ahead;
@@ -103,6 +116,26 @@ namespace Footera
                     Target[i] = MatchModel.ClampField(target, 1);
                 }
             }
+        }
+
+        static Vector2 ChannelRun(MatchModel m,Footballer runner,Footballer carrier,Vector2 support)
+        {
+            float ahead=(runner.Position.X-carrier.Position.X)*runner.Attack;
+            if (ahead<1 || ahead>24) return support;
+            Footballer left=null,right=null;
+            for(int i=(1-runner.Team)*11+1;i<(2-runner.Team)*11;i++)
+            {
+                var d=m.Players[i];
+                float depth=(d.Position.X-runner.Position.X)*runner.Attack;
+                if(depth < -1 || depth > 11) continue;
+                if(d.Position.Y<runner.Position.Y && (left==null || left.Position.Y<d.Position.Y)) left=d;
+                if(d.Position.Y>=runner.Position.Y && (right==null || right.Position.Y>d.Position.Y)) right=d;
+            }
+            if(left==null || right==null) return support;
+            float width=right.Position.Y-left.Position.Y;
+            if(width<2.8f || width>14) return support;
+            var midpoint=(left.Position+right.Position)*.5f;
+            return midpoint+new Vector2(4*runner.Attack,0);
         }
 
         public int Receiver(MatchModel m, int id, Vector2 aim, bool through = false, bool loft = false)

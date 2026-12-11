@@ -90,6 +90,60 @@ namespace Footera.Editor
             Require(apex>2 && m.Goals[0]==1,"chip clears advancing goalkeeper and drops inside goal");
         }
 
+        static void CheckAnticipation()
+        {
+            var m=Fixture(new Vector2(14,4),Vector2.Zero);
+            m.Players[9].Position=new Vector2(2,4);
+            m.Players[9].Velocity=new Vector2(5,0);
+            m.Ball=m.Players[9].Position+Vector2.UnitX;
+            m.Players[14].Position=new Vector2(19,1);
+            m.Players[15].Position=new Vector2(20,8);
+            var brain=new TeamBrain();
+            brain.Plan(m,Tick);
+            var predicted=brain.Target[10];
+            Require(predicted.X>20 && predicted.Y>1 && predicted.Y<8,
+                "striker starts beyond the gap while the carrier still has possession");
+        }
+
+        static void CheckSplitRun()
+        {
+            var m=Fixture(new Vector2(13,0),new Vector2(4,0));
+            m.Players[14].Position=new Vector2(9,.3f);
+            m.Players[15].Position=new Vector2(12,7);
+            m.Pass(9,Vector2.UnitX,through:true);
+            Require(m.IntendedReceiver==10 && m.ReceivePoint.X>16 && m.ReceivePoint.Y < -1,
+                "runner attacks open side of split instead of passing into the marker");
+            for(int i=0;i<200 && m.Owner<0;i++) m.Step(Tick,default);
+            Require(m.Owner==10 && m.Players[10].Velocity.X>2,"runner collects beyond pressure in stride");
+        }
+
+        static void CheckCrossGoal(int side,bool finesse)
+        {
+            var m=ShotFixture(41,50,2.4f*side);
+            m.Players[9].Position.Y=8*side;
+            m.Ball.Y=8*side;
+            m.Shoot(9,new Vector2(1,-.85f*side),.72f,low:!finesse,finesse:finesse);
+            float crossing=m.Ball.Y + m.BallVelocity.Y*(MatchModel.HalfLength-m.Ball.X)/m.BallVelocity.X;
+            Require(crossing*side<-.7f && Math.Abs(crossing)<MatchModel.GoalHalf,"cross-goal intent reaches far side");
+            float peak=m.Height;
+            for(int i=0;i<100 && m.State==Phase.Playing;i++)
+            { m.Step(Tick,default); peak=Math.Max(peak,m.Height); }
+            Require(m.Goals[0]==1 && (finesse ? peak>.75f : peak<.24f),"free corner and correct vertical profile");
+        }
+
+        static void CheckFirstTimeFinish()
+        {
+            var m=Fixture(new Vector2(40,5),new Vector2(2,0));
+            m.Players[9].Position=new Vector2(28,4);
+            m.Ball=new Vector2(28.6f,4);
+            for(int i=11;i<22;i++) m.Players[i].Position=new Vector2(-25,(i-16)*4);
+            m.Pass(9,Vector2.UnitX,true);
+            m.Step(Tick,new Commands{Shoot=true,LowShot=true,ShotPower=.72f,Move=-Vector2.UnitY});
+            for(int i=0;i<180 && m.BallMode==BallState.ThroughPass;i++) m.Step(Tick,default);
+            Require(m.Owner<0 && m.LastPasser==10 && m.BallMode==BallState.Shot,
+                "buffered finish is released on contact");
+        }
+
         static void CheckLoft()
         {
             var m=Fixture(new Vector2(28,0),new Vector2(2,0));
@@ -137,6 +191,11 @@ namespace Footera.Editor
             CheckCounterAndReturn();
             CheckLoft();
             CheckShots();
+            CheckAnticipation();
+            CheckSplitRun();
+            CheckCrossGoal(1,false);
+            CheckCrossGoal(-1,true);
+            CheckFirstTimeFinish();
             Debug.Log("Footera gameplay checks passed.");
         }
     }
