@@ -21,6 +21,9 @@ namespace Footera
         public TackleAttempt Tackle;
         public float KickPose, ReceivePose, TacklePose, SavePose;
         public Vector2 ContactDirection, PreviousPosition;
+        internal float KeeperDiveLeft, KeeperRecovery;
+        internal bool KeeperCommitted;
+        internal Vector2 KeeperDiveDirection;
         public int Attack => Team == 0 ? 1 : -1;
     }
 
@@ -68,9 +71,6 @@ namespace Footera
         bool protecting;
         Vector2 passPoint, receiveIntent, receiverMomentum;
         uint strikeSeed = 317;
-        bool diveCommitted;
-        float diveLeft;
-        Vector2 diveDirection;
 
         public MatchModel()
         {
@@ -123,8 +123,13 @@ namespace Footera
             Height = BallRadius;
             Ball = Players[taker].Position + Players[taker].Facing * .60f;
             BallMode = BallState.Possession;
-            FlightTime = diveLeft = 0;
-            diveCommitted = false;
+            FlightTime = 0;
+            foreach (var player in Players)
+            {
+                player.KeeperDiveLeft = player.KeeperRecovery = 0;
+                player.KeeperCommitted = false;
+                player.KeeperDiveDirection = Vector2.Zero;
+            }
             kicker = -1;
             State = Phase.Restart;
             Notice = notice;
@@ -158,6 +163,9 @@ namespace Footera
             Vector2 aim = Limit(input.Move,1);
             if(Attacking) intent.Read(input,aim,Owner,intendedReceiver,PassTimeLeft,dt);
             else intent=default;
+
+            if (Players[Selected].Slot == 0 && Owner != Selected && intendedReceiver != Selected)
+                Selected = Nearest(0, Ball, -1, true);
 
             if (!Attacking && input.Switch)
             {
@@ -220,25 +228,17 @@ namespace Footera
                 if (manual && input.Sprint || receiving)
                     speed = i == Owner ? MatchTuning.SprintCarry : MatchTuning.Sprint;
                 if (protecting && i == Owner) speed *= .65f;
-                bool keeperShot = p.Slot == 0 && BallMode == BallState.Shot && p.Team != LastTouch;
-                if (keeperShot)
+                bool keeperAI = p.Slot == 0 && i != Owner && !receiving;
+                if (p.Slot == 0)
                 {
-                    direction = Vector2.Zero;
-                    float arrival = Math.Abs(BallVelocity.X) < .1f ? -1 : (p.Position.X - Ball.X) / BallVelocity.X;
-                    float lateralError=Ball.Y+BallVelocity.Y*arrival-p.Position.Y;
-                    float wrongFoot=Bound(-Math.Sign(lateralError)*p.Velocity.Y,0,4);
-                    float reaction=MatchTuning.Reaction+wrongFoot*.018f;
-                    if (!diveCommitted && FlightTime >= reaction && arrival >= 0 && arrival < MatchTuning.DiveTime)
+                    p.KeeperDiveLeft = Math.Max(0, p.KeeperDiveLeft - dt);
+                    p.KeeperRecovery = Math.Max(0, p.KeeperRecovery - dt);
+                    if (keeperAI)
                     {
-                        diveCommitted = true;
-                        diveLeft = MatchTuning.DiveTime;
-                        diveDirection = new Vector2(0, Bound(lateralError / 1.35f, -1, 1));
-                        p.ContactDirection = diveDirection;
-                        p.Motion.Mark(MotionKind.Dive,new Vector2(p.Position.X,Ball.Y+BallVelocity.Y*arrival),Height);
-                        p.SavePose = diveLeft;
+                        KeeperMovement(p, out direction, out speed);
+                        p.Tackle = default;
                     }
-                    if (diveLeft > 0) { direction = diveDirection; diveLeft -= dt; }
-                    speed = MatchTuning.DiveSpeed;
+                    else if (i == Owner && !manual) direction = Vector2.Zero;
                 }
                 if(p.Tackle.Active && !receiving && Owner!=i)
                 {
@@ -249,7 +249,7 @@ namespace Footera
                 float acceleration = desired.LengthSquared() < p.Velocity.LengthSquared()
                     ? MatchTuning.Braking : MatchTuning.Acceleration;
                 if (Vector2.Dot(desired,p.Velocity) < 0) acceleration = MatchTuning.Turning;
-                bool marking=Owner>=0 && p.Team!=Players[Owner].Team && !keeperShot;
+                bool marking=Owner>=0 && p.Team!=Players[Owner].Team && !keeperAI;
                 if(marking && p.Velocity.LengthSquared()>12 && Vector2.Dot(p.Velocity,desired)<0)
                     acceleration=21;
                 if(marking && p.Tackle.Recovery>0) acceleration=Math.Min(acceleration,17);
@@ -267,8 +267,8 @@ namespace Footera
                     brain.Presser[p.Team] == i && Vector2.DistanceSquared(p.Position,Ball)<42;
                 if(i==Owner)
                     p.Facing=p.Dribble.Turn(p.Facing,direction,p.Velocity.Length(),dt);
-                else if (waitingToIntercept) p.Facing = Unit(Ball-p.Position,p.Facing);
-                else if (!keeperShot && p.KickPose <= .04f && p.Velocity.LengthSquared() > .12f)
+                else if (keeperAI || waitingToIntercept) p.Facing = Unit(Ball-p.Position,p.Facing);
+                else if (!keeperAI && p.KickPose <= .04f && p.Velocity.LengthSquared() > .12f)
                     p.Facing = Unit(p.Velocity, p.Facing);
             }
             SeparatePlayers();
@@ -292,6 +292,147 @@ namespace Footera
                 }
             }
             AdvanceBall(dt,aim);
+        }
+
+        static bool InKeeperArea(Footballer p, Vector2 point)
+        {
+            float depth = HalfLength + point.X * p.Attack;
+            return depth >= 0 && depth <= 16.5f && Math.Abs(point.Y) <= 20.16f;
+        }
+
+        // Predict observable ball motion using the same drag, gravity and bounce as AdvanceBall.
+        void PredictBallStep(ref Vector2 position, ref Vector2 velocity, ref float height, ref float lift, float dt)
+        {
+            float drag = height > BallRadius || lift > 0 ? MatchTuning.AirDrag : MatchTuning.RollDrag;
+            var next = velocity - Limit(velocity, dt * drag);
+            position += (velocity + next) * (.5f * dt);
+            velocity = next;
+            height += lift * dt - .5f * MatchTuning.Gravity * dt * dt;
+            lift -= MatchTuning.Gravity * dt;
+            if (height <= BallRadius)
+            {
+                height = BallRadius;
+                lift = lift < -3 && intendedReceiver < 0 ? -lift * .27f : 0;
+            }
+        }
+
+        bool ShotArrival(Footballer p, out Vector2 point, out float height, out float time)
+        {
+            point = Ball; height = Height; time = 0;
+            if (BallVelocity.X * p.Attack >= -.1f || (Ball.X-p.Position.X)*p.Attack < 0) return false;
+            var pos = Ball;
+            var vel = BallVelocity;
+            float h = Height, lift = verticalSpeed;
+            const float step = .04f;
+            for (int n = 0; n < 38; n++)
+            {
+                var previous = pos;
+                float before = h;
+                PredictBallStep(ref pos, ref vel, ref h, ref lift, step);
+                if ((pos.X-p.Position.X)*p.Attack <= 0)
+                {
+                    float f = Bound((p.Position.X-previous.X)/(pos.X-previous.X),0,1);
+                    point = Vector2.Lerp(previous,pos,f);
+                    height = before+(h-before)*f;
+                    time = (n+f)*step;
+                    return Math.Abs(point.Y) < GoalHalf+1.5f && height < GoalHeight+.25f;
+                }
+                if (vel.LengthSquared() < .04f) break;
+            }
+            return false;
+        }
+
+        bool SafeInterception(Footballer p, out Vector2 target)
+        {
+            target = Ball;
+            if (Owner >= 0 || (LastTouch == p.Team && intendedReceiver >= 0) ||
+                FlightTime < MatchTuning.Reaction || HalfLength+Ball.X*p.Attack > 24) return false;
+            var pos=Ball;
+            var vel=BallVelocity;
+            float h=Height, lift=verticalSpeed;
+            const float step=.08f;
+            for (int n=1;n<=16;n++)
+            {
+                PredictBallStep(ref pos,ref vel,ref h,ref lift,step);
+                float depth=HalfLength+pos.X*p.Attack;
+                if (!InKeeperArea(p,pos) || depth>12 || Math.Abs(pos.Y)>10 || h>1.65f) continue;
+                float distance=Vector2.Distance(p.Position,pos);
+                float t=distance/5.8f+.12f;
+                if (t>n*step+.05f || distance>8.5f) continue;
+                int opponent=Nearest(1-p.Team,pos,-1,true);
+                int teammate=Nearest(p.Team,pos,-1,true);
+                float rival=Vector2.Distance(Players[opponent].Position,pos)/MatchTuning.Sprint;
+                float ally=Vector2.Distance(Players[teammate].Position,pos)/MatchTuning.Run;
+                if(t+.22f<rival && t+.08f<ally) { target=pos; return true; }
+            }
+            return false;
+        }
+
+        void KeeperMovement(Footballer p, out Vector2 direction, out float speed)
+        {
+            direction=Vector2.Zero;
+            speed=4.3f;
+            if (p.KeeperDiveLeft>0)
+            {
+                direction=p.KeeperDiveDirection;
+                speed=MatchTuning.DiveSpeed;
+                return;
+            }
+            if (p.KeeperRecovery>.16f) return;
+
+            var goal=new Vector2(-HalfLength*p.Attack,0);
+            var forward=new Vector2(p.Attack,0);
+            float depth=Bound(HalfLength+Ball.X*p.Attack,0,105);
+            bool ownBall=Owner>=0 && Players[Owner].Team==p.Team;
+            bool enemyShot=BallMode==BallState.Shot && LastTouch!=p.Team;
+            if (enemyShot && ShotArrival(p,out var arrival,out float height,out float seconds))
+            {
+                float lateral=arrival.Y-p.Position.Y;
+                float wrongFoot=Bound(-Math.Sign(lateral)*p.Velocity.Y,0,4);
+                float reaction=MatchTuning.Reaction+wrongFoot*.025f;
+                if (FlightTime<reaction) return;
+                if (!p.KeeperCommitted && p.KeeperRecovery<=0 &&
+                    seconds<=MatchTuning.DiveTime && Math.Abs(lateral)>.42f &&
+                    Math.Abs(lateral)<.82f+seconds*MatchTuning.DiveSpeed &&
+                    height<=2.25f && InKeeperArea(p,p.Position))
+                {
+                    p.KeeperCommitted=true;
+                    p.KeeperDiveLeft=MatchTuning.DiveTime;
+                    p.KeeperRecovery=MatchTuning.DiveTime+.36f;
+                    p.KeeperDiveDirection=new Vector2(0,Math.Sign(lateral));
+                    p.ContactDirection=p.KeeperDiveDirection;
+                    p.Motion.Mark(MotionKind.Dive,arrival,height);
+                    p.SavePose=p.KeeperDiveLeft;
+                    direction=p.KeeperDiveDirection;
+                    speed=MatchTuning.DiveSpeed;
+                    return;
+                }
+                direction=new Vector2(0,Bound(lateral/Math.Max(.45f,seconds*speed),-1,1));
+                return;
+            }
+            // Cover the angular bisector of the visible goal; react to actual ball motion only.
+            var threat=Ball+Limit(BallVelocity*.12f,1.1f);
+            var left=goal+new Vector2(0,-GoalHalf);
+            var right=goal+new Vector2(0,GoalHalf);
+            var bisector=Unit(Unit(threat-left,forward)+Unit(threat-right,forward),forward);
+            float advance=ownBall?3.0f:Bound(5.0f-depth*.19f,1.35f,4.8f);
+            if (Owner>=0 && !ownBall && depth<17 && Math.Abs(Ball.Y)<11)
+            {
+                float defender=Vector2.Distance(Ball,Players[Nearest(p.Team,Ball,-1,true)].Position);
+                if (defender>3.0f && Vector2.Distance(p.Position,Ball)<12)
+                    advance=Bound(depth*.48f,advance,7.3f);
+            }
+            advance=Math.Min(advance,Math.Max(.65f,depth-.8f));
+            var target=goal+bisector*(advance/Math.Max(.40f,bisector.X*p.Attack));
+            target.Y=Bound(target.Y,-GoalHalf+.45f,GoalHalf-.45f);
+            if (!enemyShot && SafeInterception(p,out var intercept))
+            {
+                target=intercept;
+                speed=5.8f;
+            }
+            if (p.KeeperRecovery>0) speed*=.55f;
+            var offset=target-p.Position;
+            if(offset.LengthSquared()>.045f) direction=Limit(offset*1.05f,1);
         }
 
         void BeginCelebration(int team, float end, float z, float crossingHeight)
@@ -534,13 +675,34 @@ namespace Footera
                 Ball = Vector2.Lerp(previous,Ball,fraction);
                 float impactHeight=oldHeight+(Height-oldHeight)*fraction;
                 p.ContactDirection = Unit(Ball - p.Position,p.Facing);
+                bool keeperHands = p.Slot==0 && InKeeperArea(p,Ball) &&
+                    !(passing && LastTouch==p.Team) && FlightTime>=MatchTuning.Reaction &&
+                    Vector2.Dot(p.Facing,Unit(previous-p.Position,p.Facing))>-.1f &&
+                    (p.KeeperRecovery<=.16f || p.KeeperDiveLeft>0);
                 bool fastShot = BallMode == BallState.Shot && BallVelocity.LengthSquared() > 225;
-                bool bodyHit = !passing && Height > 1 && p.Slot != 0;
-                if (fastShot || bodyHit || blindsided)
+                bool difficultCatch=keeperHands && (BallVelocity.LengthSquared()>256 ||
+                    p.KeeperDiveLeft>0 && BallVelocity.LengthSquared()>100 ||
+                    Math.Abs(verticalSpeed)>7);
+                bool bodyHit = !passing && impactHeight > 1 && !keeperHands;
+                bool keeperBlock=p.Slot==0 && !keeperHands && LastTouch!=p.Team &&
+                    BallVelocity.LengthSquared()>36;
+                if (fastShot || difficultCatch || bodyHit || blindsided || keeperBlock)
                 {
                     var normal = Unit(Ball - Vector2.Lerp(p.PreviousPosition,p.Position,fraction),-Unit(BallVelocity,p.Facing));
-                    float retained=p.Slot==0?MatchTuning.Parry:MatchTuning.Deflection;
-                    BallVelocity=(BallVelocity-2*Vector2.Dot(BallVelocity,normal)*normal)*retained;
+                    float retained=keeperHands?MatchTuning.Parry:MatchTuning.Deflection;
+                    var reflected=(BallVelocity-2*Vector2.Dot(BallVelocity,normal)*normal)*retained;
+                    if (keeperHands)
+                    {
+                        var left=Unit(new Vector2(p.Attack*.7f,-1),p.Facing);
+                        var right=Unit(new Vector2(p.Attack*.7f,1),p.Facing);
+                        float l=Vector2.DistanceSquared(Ball+left*5,Players[Nearest(1-p.Team,Ball+left*5)].Position);
+                        float r=Vector2.DistanceSquared(Ball+right*5,Players[Nearest(1-p.Team,Ball+right*5)].Position);
+                        var safe=l>r?left:right;
+                        reflected=Vector2.Lerp(reflected,safe*reflected.Length(),.28f);
+                        p.KeeperRecovery=Math.Max(p.KeeperRecovery,.36f);
+                        p.SavePose=Math.Max(p.SavePose,.25f);
+                    }
+                    BallVelocity=reflected;
                     verticalSpeed = Math.Max(.8f,Math.Abs(verticalSpeed)*.30f);
                     bool deliberate = p.Slot != 0 && p.Team != LastTouch && FlightTime >= MatchTuning.Reaction &&
                         p.Tackle.Active && Vector2.Dot(p.ContactDirection,normal)>.2f;
@@ -549,7 +711,8 @@ namespace Footera
                         p.TacklePose = .22f;
                         BallVelocity = BallVelocity*.65f + new Vector2(p.Attack,Math.Sign(p.Position.Y)) * 2;
                     }
-                    p.Motion.Mark(p.Slot==0 ? MotionKind.Parry : deliberate ? MotionKind.Block : MotionKind.Bump,Ball,impactHeight);
+                    p.Motion.Mark(keeperHands ? MotionKind.Parry : deliberate ? MotionKind.Block : MotionKind.Bump,Ball,impactHeight);
+                    if (keeperHands) FlightTime=0;
                     LastTouch = p.Team;
                     kicker = contact;
                     reclaimDelay = .18f;
@@ -559,7 +722,8 @@ namespace Footera
                 }
                 p.ReceivePose = .23f;
                 bool firstTime=intent.Type!=KickType.None && contact==intent.Player;
-                p.Motion.Mark(p.Slot==0?MotionKind.Catch:p.Team!=LastTouch?MotionKind.Intercept:MotionKind.Receive,Ball,impactHeight);
+                p.Motion.Mark(keeperHands?MotionKind.Catch:p.Team!=LastTouch?MotionKind.Intercept:MotionKind.Receive,Ball,impactHeight);
+                if (keeperHands) p.KeeperRecovery=Math.Max(p.KeeperRecovery,.30f);
                 var exit=contact==Selected && aim.LengthSquared()>.025f?aim:Unit(p.Velocity,p.Facing);
                 Control(contact,exit);
                 Height=impactHeight;
@@ -628,15 +792,22 @@ namespace Footera
                 bool receiver = i == intendedReceiver;
                 bool pass = intendedReceiver >= 0;
                 if (pass && !receiver && p.Team == LastTouch) continue;
-                bool keeper = p.Slot == 0 && p.Position.X*p.Attack < -36 && Math.Abs(p.Position.Y)<20;
+                bool keeper = p.Slot == 0 && InKeeperArea(p,p.Position) &&
+                    !(pass && LastTouch==p.Team);
                 bool ready = FlightTime >= MatchTuning.Reaction;
                 bool facing = Vector2.Dot(p.Facing, Unit(from-p.Position,p.Facing)) > .20f;
                 bool block = BallMode == BallState.Shot && p.Team != LastTouch && ready &&
                     p.TacklePose > 0 && facing;
                 float reach=receiver ? MatchTuning.ReceivingReach + (MatchTuning.FirstTouchReach-MatchTuning.ReceivingReach)*
                     Bound(Vector2.Dot(p.Facing,Unit(from-p.Position,p.Facing)),0,1) : MatchTuning.BodyRadius;
-                bool diving = keeper && BallMode == BallState.Shot && p.Team != LastTouch && diveLeft > 0 && ready;
-                if (keeper) reach = diving ? .63f + MatchTuning.KeeperReach*Bound((MatchTuning.DiveTime-diveLeft)/.15f,0,1) : .63f;
+                bool diving = keeper && p.Team != LastTouch && p.KeeperDiveLeft > 0 && ready;
+                bool handsReady=keeper && ready && facing && (p.KeeperRecovery<=.16f || diving);
+                if (keeper)
+                {
+                    float extension=diving && Vector2.Dot(Unit(from-p.Position,p.Facing),p.KeeperDiveDirection)>-.1f
+                        ? MatchTuning.KeeperReach*Bound((MatchTuning.DiveTime-p.KeeperDiveLeft)/.15f,0,1):0;
+                    reach=handsReady?.63f+extension:MatchTuning.BodyRadius;
+                }
                 else if (BallMode == BallState.Shot)
                 {
                     // A planted foot or head presents less width than the torso.
@@ -659,7 +830,7 @@ namespace Footera
                 }
                 if (t<0 || t>earliest) continue;
                 float height=oldHeight+(Height-oldHeight)*t;
-                if(height>(keeper ? (diving ? 2.18f : 1.82f) : pass ? 1.05f : 1.65f)) continue;
+                if(height>(handsReady ? (diving ? 2.18f : 1.82f) : pass ? 1.05f : 1.65f)) continue;
                 var point=from+(to-from)*t;
                 if(Math.Abs(point.X)>HalfLength || Math.Abs(point.Y)>HalfWidth) continue;
                 best=i; earliest=t;
@@ -761,8 +932,8 @@ namespace Footera
             p.Motion.Mark(chip?MotionKind.Chip:low?MotionKind.Low:finesse?MotionKind.Inside:MotionKind.Drive,Ball,Height);
             p.KickPose = .28f;
             brain.Reset();
-            FlightTime = diveLeft = 0;
-            diveCommitted = false;
+            FlightTime = 0;
+            foreach (var player in Players) player.KeeperCommitted=false;
             Height = BallRadius;
             Owner = -1;
             protecting = false;
