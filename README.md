@@ -35,3 +35,6 @@ O jogo solicita 60 FPS e simula a partida a 60 passos por segundo. A IA recalcul
 
 ## IA coletiva
 A IA avalia opções de apoio, espera, amplitude, infiltração, marcação e cobertura; mantém decisões por intervalos curtos e reorganiza papéis em mudanças de posse. A equipe adversária compara condução, passe, enfiada, lançamento e chute conforme espaço, pressão e trajetória. A simulação usa os sistemas de bola existentes. Os checks do editor incluem atribuição de pressão e transições; o balanceamento deve ser confirmado em partidas reais.
+
+## Áudio do estádio
+Torcida ambiente em loop com intensidade contextual, reações a gols e oportunidades, passes, chutes, domínios, passos, quique, trave, rede e apitos. Os efeitos são sintetizados localmente uma vez no início da partida, sem downloads ou dependências adicionais. São provisórios e podem ser trocados por gravações originais/licenciadas. O áudio observa eventos da simulação sem alterar a jogabilidade.

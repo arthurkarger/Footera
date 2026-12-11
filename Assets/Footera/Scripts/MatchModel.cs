@@ -40,6 +40,9 @@ namespace Footera
         public int LastPasser => kicker;
         public float PassTimeLeft => Math.Max(0, passDuration - passElapsed);
         public float ShotPowerPreview;
+        // Presentation-only counters; they do not affect simulation or random outcomes.
+        public uint PostSoundSequence { get; private set; }
+        public uint BounceSoundSequence { get; private set; }
         public int Owner = -1, Selected, LastTouch;
         public Phase State;
         public string Notice;
@@ -349,6 +352,7 @@ namespace Footera
             verticalSpeed -= MatchTuning.Gravity * dt;
             if (Height <= BallRadius)
             {
+                if(oldHeight>BallRadius+.08f && verticalSpeed < -3) BounceSoundSequence++;
                 Height = BallRadius;
                 verticalSpeed = verticalSpeed < -3 && !passing ? -verticalSpeed * .27f : 0;
             }
@@ -412,6 +416,7 @@ namespace Footera
                 bool bar = Math.Abs(crossingHeight-2.44f) <= frameRadius && Math.Abs(z) <= GoalHalf + frameRadius;
                 if (post || bar)
                 {
+                    PostSoundSequence++;
                     Ball = new Vector2(end*(HalfLength-frameRadius),z);
                     BallVelocity = new Vector2(-BallVelocity.X*.62f,BallVelocity.Y*.78f);
                     if (bar) verticalSpeed = -Math.Abs(verticalSpeed)*.65f;

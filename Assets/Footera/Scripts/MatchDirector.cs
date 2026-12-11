@@ -9,6 +9,7 @@ namespace Footera
         readonly MatchControls controls=new MatchControls();
         readonly PlayerAnimator[] players=new PlayerAnimator[22];
         MatchModel match;
+        StadiumAudio audio;
         PitchArt art;
         Material material;
         Camera broadcast;
@@ -45,6 +46,8 @@ namespace Footera
             broadcast.backgroundColor=new Color(.12f,.22f,.23f);
             broadcast.fieldOfView=37;
             broadcast.farClipPlane=170;
+            if(!FindAnyObjectByType<AudioListener>()) broadcast.gameObject.AddComponent<AudioListener>();
+            audio=new StadiumAudio(transform,match);
             Capture();
             Present(0);
         }
@@ -55,6 +58,7 @@ namespace Footera
             if(replay && match.State==Phase.Finished)
             {
                 match.NewMatch();
+                audio.Reset(match);
                 focus=followSpeed=Vector3.zero;
                 pending=new Commands();
                 Capture();
@@ -73,11 +77,13 @@ namespace Footera
             {
                 Capture();
                 match.Step(Tick,pending);
+                audio.Observe(match,Tick);
                 if(previousState!=match.State && match.State==Phase.Restart) Capture();
                 pending=new Commands {Move=input.Move,Sprint=input.Sprint,Protect=input.Protect,Pressure=input.Pressure};
                 accumulated-=Tick;
             }
             Present(Time.deltaTime);
+            audio.UpdateMix(match,Time.unscaledDeltaTime);
         }
 
         void Capture()
@@ -117,6 +123,7 @@ namespace Footera
         void OnGUI() { if(match!=null) controls.Draw(match); }
         void OnDestroy()
         {
+            audio?.Dispose();
             controls.Dispose();
             foreach(var player in players) player?.Dispose();
             art?.Dispose();

@@ -1,0 +1,296 @@
+using System;
+using UnityEngine;
+
+namespace Footera
+{
+    // Original synthesized placeholder audio: created once, no streaming, downloads or per-frame DSP.
+    internal sealed class StadiumAudio : IDisposable
+    {
+        const int Rate=22050;
+        readonly AudioSource ambience, reactions, effects, referee;
+        readonly AudioClip crowd, cheer, gasp, whistle, fullTime, net, post, bounce, step;
+        readonly AudioClip[] taps=new AudioClip[3], kicks=new AudioClip[3], shots=new AudioClip[3];
+        readonly uint[] motion=new uint[22];
+        readonly System.Random variation=new System.Random(8701);
+        Phase phase;
+        uint postSequence,bounceSequence;
+        int score;
+        float excitement, touchCooldown, footDistance, reactionCooldown;
+        bool disposed;
+
+        public StadiumAudio(Transform parent,MatchModel model)
+        {
+            ambience=Source(parent,"Torcida ambiente",true,200);
+            reactions=Source(parent,"Reações da torcida",false,115);
+            effects=Source(parent,"Bola e campo",false,100);
+            referee=Source(parent,"Árbitro",false,60);
+            crowd=MakeCrowd("Torcida · ambiente",14,331,false,false);
+            cheer=MakeCrowd("Torcida · gol",4.8f,901,true,false);
+            gasp=MakeCrowd("Torcida · oportunidade",2.0f,123,false,true);
+            whistle=MakeWhistle(false);
+            fullTime=MakeWhistle(true);
+            net=Impact("Rede",.29f,68,0.40f,318,0);
+            post=Impact("Trave",.48f,580,.22f,616,1);
+            bounce=Impact("Quique",.14f,100,.31f,907,0);
+            step=Impact("Passo na grama",.095f,76,.55f,678,0);
+            for(int i=0;i<3;i++)
+            {
+                taps[i]=Impact("Toque "+i,.09f,135+i*13,.25f,41+i,0);
+                kicks[i]=Impact("Passe "+i,.14f,112+i*12,.39f,72+i,0);
+                shots[i]=Impact("Chute "+i,.20f,82+i*11,.43f,155+i,0);
+            }
+            ambience.clip=crowd;
+            ambience.volume=.18f;
+            ambience.Play();
+            Reset(model);
+        }
+
+        static AudioSource Source(Transform parent,string name,bool loop,int priority)
+        {
+            var go=new GameObject(name);
+            go.transform.SetParent(parent,false);
+            var source=go.AddComponent<AudioSource>();
+            source.playOnAwake=false;
+            source.loop=loop;
+            source.spatialBlend=0;
+            source.priority=priority;
+            source.dopplerLevel=0;
+            return source;
+        }
+
+        public void Reset(MatchModel m)
+        {
+            phase=m.State;
+            score=m.Goals[0]+m.Goals[1];
+            postSequence=m.PostSoundSequence;
+            bounceSequence=m.BounceSoundSequence;
+            for(int i=0;i<22;i++)motion[i]=m.Players[i].Motion.Sequence;
+            excitement=touchCooldown=footDistance=reactionCooldown=0;
+            reactions.Stop();effects.Stop();referee.Stop();
+        }
+
+        void Effect(AudioClip clip,float volume,float pan=0)
+        {
+            effects.pitch=.94f+(float)variation.NextDouble()*.12f;
+            effects.panStereo=Mathf.Clamp(pan,-.28f,.28f);
+            effects.PlayOneShot(clip,volume);
+        }
+
+        AudioClip Pick(AudioClip[] clips) => clips[variation.Next(clips.Length)];
+
+        void React(AudioClip clip,float volume,float energy)
+        {
+            excitement=Mathf.Max(excitement,energy);
+            if(reactionCooldown>0)return;
+            reactions.PlayOneShot(clip,volume);
+            reactionCooldown=.8f;
+        }
+
+        public void Observe(MatchModel m,float dt)
+        {
+            touchCooldown=Mathf.Max(0,touchCooldown-dt);
+            reactionCooldown=Mathf.Max(0,reactionCooldown-dt);
+            excitement=Mathf.Max(0,excitement-dt*.23f);
+            int now=m.Goals[0]+m.Goals[1];
+            bool goal=now>score;
+            if(goal)
+            {
+                reactionCooldown=0;
+                reactions.Stop();
+                React(cheer,.78f,1);
+                Effect(net,.40f);
+                referee.PlayOneShot(whistle,.47f);
+            }
+            if(phase!=m.State)
+            {
+                if(m.State==Phase.Finished)referee.PlayOneShot(fullTime,.65f);
+                else if(m.State==Phase.Playing)referee.PlayOneShot(whistle,.57f);
+                phase=m.State;
+            }
+            if(m.PostSoundSequence!=postSequence)
+            {
+                postSequence=m.PostSoundSequence;
+                Effect(post,.70f);
+                React(gasp,.50f,.85f);
+            }
+            if(m.BounceSoundSequence!=bounceSequence)
+            {
+                bounceSequence=m.BounceSoundSequence;
+                Effect(bounce,.20f);
+            }
+            for(int i=0;i<22;i++)
+            {
+                var p=m.Players[i];var action=p.Motion;
+                if(action.Sequence==motion[i])continue;
+                motion[i]=action.Sequence;
+                if(goal || m.State==Phase.Finished)continue;
+                float pan=Mathf.Clamp((action.Point.X-m.Ball.X)/40f,-.28f,.28f);
+                switch(action.Kind)
+                {
+                    case MotionKind.Touch:
+                    case MotionKind.Receive:
+                    case MotionKind.Intercept:
+                        if(touchCooldown<=0){Effect(Pick(taps),.24f,pan);touchCooldown=.08f;}
+                        break;
+                    case MotionKind.Pass:
+                    case MotionKind.FirstPass:
+                    case MotionKind.Through:
+                    case MotionKind.Loft:
+                    case MotionKind.Cross:
+                        Effect(Pick(kicks),.52f,pan);break;
+                    case MotionKind.Drive:
+                    case MotionKind.Inside:
+                    case MotionKind.Low:
+                    case MotionKind.Chip:
+                    case MotionKind.Volley:
+                    case MotionKind.FirstShot:
+                        Effect(Pick(shots),.76f,pan);
+                        if(Math.Abs(m.Ball.X)>25)React(gasp,.34f,.62f);
+                        break;
+                    case MotionKind.Parry:
+                    case MotionKind.Catch:
+                    case MotionKind.Block:
+                        Effect(Pick(kicks),.43f,pan);
+                        if(Math.Abs(m.Ball.X)>32)React(gasp,.42f,.72f);
+                        break;
+                    case MotionKind.Bump:
+                        Effect(bounce,.24f,pan);break;
+                    case MotionKind.Miss:
+                        if(Math.Abs(action.Point.X)>30)React(gasp,.46f,.72f);
+                        break;
+                }
+            }
+            if(m.State==Phase.Playing)
+            {
+                var p=m.Players[m.Selected];
+                float speed=p.Velocity.Length();
+                if(speed>1.5f)
+                {
+                    footDistance+=speed*dt;
+                    if(footDistance>=1.12f)
+                    {
+                        footDistance-=1.12f;
+                        Effect(step,.08f+Mathf.Min(speed/10,.9f)*.08f);
+                    }
+                }
+                else footDistance=0;
+            }
+            else footDistance=0;
+            score=now;
+        }
+
+        public void UpdateMix(MatchModel m,float dt)
+        {
+            float attack=Mathf.Clamp01((Math.Abs(m.Ball.X)-22)/28f);
+            float danger=m.State==Phase.Playing?attack*(Math.Abs(m.Ball.Y)<19?1:.55f):0;
+            float target=.18f+danger*.15f+excitement*.20f;
+            ambience.volume=Mathf.Lerp(ambience.volume,target,1-Mathf.Exp(-2.2f*dt));
+        }
+
+        static float Noise(ref uint state)
+        {
+            state^=state<<13;state^=state>>17;state^=state<<5;
+            return (state&0x00ffffffu)/8388608f-1;
+        }
+
+        static AudioClip Clip(string name,float[] data)
+        {
+            var clip=AudioClip.Create(name,data.Length,1,Rate,false);
+            clip.SetData(data,0);
+            return clip;
+        }
+
+        static AudioClip MakeCrowd(string name,float seconds,uint seed,bool celebration,bool chance)
+        {
+            var data=new float[Mathf.CeilToInt(seconds*Rate)];
+            float low=0,mid=0,high=0;
+            float phase1=0,phase2=0,phase3=0;
+            for(int i=0;i<data.Length;i++)
+            {
+                float t=i/(float)Rate;
+                float n=Noise(ref seed);
+                low+=.023f*(n-low);
+                mid+=.14f*(n-mid);
+                high+=.46f*(n-high);
+                float swell=.76f+.14f*Mathf.Sin(t*1.13f)+.10f*Mathf.Sin(t*2.77f+.8f);
+                float voice=.60f+.40f*Mathf.Sin(t*4.1f+low*9);
+                phase1+=(145+low*75+15*Mathf.Sin(t*4.3f))*2*Mathf.PI/Rate;
+                phase2+=(212+mid*48+19*Mathf.Sin(t*2.7f))*2*Mathf.PI/Rate;
+                phase3+=(315+low*115+22*Mathf.Sin(t*3.6f))*2*Mathf.PI/Rate;
+                float murmur=(mid-low)*1.65f+(high-mid)*.46f+low*1.40f;
+                float voices=(Mathf.Sin(phase1)+Mathf.Sin(phase2)*.75f+Mathf.Sin(phase3)*.45f)*.055f*voice;
+                float envelope=1;
+                if(celebration || chance)
+                {
+                    envelope=Mathf.Clamp01(t/(celebration?.17f:.25f))*
+                        Mathf.Pow(Mathf.Clamp01(1-t/seconds),celebration?.65f:1.6f);
+                    murmur*=celebration?1.55f:1.22f;
+                    voices*=celebration?2.2f:1.5f;
+                }
+                data[i]=Mathf.Clamp((murmur+voices)*swell*envelope,-.9f,.9f);
+            }
+            if(!celebration && !chance)
+            {
+                // Join the loop using a short equal-weight overlap, with a continuous boundary.
+                int overlap=Rate/4;
+                var loop=new float[data.Length-overlap];
+                for(int i=0;i<loop.Length;i++)loop[i]=data[i];
+                for(int i=0;i<overlap;i++)
+                {
+                    float a=i/(float)(overlap-1);
+                    loop[i]=Mathf.Lerp(data[loop.Length+i],data[i],a);
+                }
+                data=loop;
+            }
+            return Clip(name,data);
+        }
+
+        static AudioClip Impact(string name,float duration,float frequency,float noiseMix,uint seed,int metallic)
+        {
+            var data=new float[Mathf.CeilToInt(duration*Rate)];
+            float low=0;
+            for(int i=0;i<data.Length;i++)
+            {
+                float t=i/(float)Rate;
+                float n=Noise(ref seed);
+                low+=.20f*(n-low);
+                float attack=Mathf.Clamp01(t/.002f);
+                float envelope=attack*Mathf.Exp(-t/(duration*.19f));
+                float body=Mathf.Sin(2*Mathf.PI*frequency*t*(1-.30f*t/duration));
+                float click=(n*.35f+low*.65f)*noiseMix;
+                if(metallic!=0)
+                    body=.60f*Mathf.Sin(2*Mathf.PI*frequency*t)+.29f*Mathf.Sin(2*Mathf.PI*frequency*2.43f*t)+.11f*Mathf.Sin(2*Mathf.PI*frequency*4.18f*t);
+                data[i]=Mathf.Clamp((body*(1-noiseMix)+click)*envelope,-1,1);
+            }
+            return Clip(name,data);
+        }
+
+        static AudioClip MakeWhistle(bool ending)
+        {
+            float duration=ending?1.15f:.27f;
+            var data=new float[Mathf.CeilToInt(duration*Rate)];
+            float phase=0;
+            uint seed=905;
+            for(int i=0;i<data.Length;i++)
+            {
+                float t=i/(float)Rate;
+                float local=ending?t%.38f:t;
+                float length=ending?.23f:.27f;
+                float envelope=Mathf.Clamp01(local/.013f)*Mathf.Clamp01((length-local)/.035f);
+                phase+=2*Mathf.PI*(2630+110*Mathf.Sin(t*77)+55*Noise(ref seed))/Rate;
+                data[i]=(Mathf.Sin(phase)*.65f+Mathf.Sin(phase*1.48f)*.20f)*envelope;
+            }
+            return Clip(ending?"Apito final":"Apito",data);
+        }
+
+        public void Dispose()
+        {
+            if(disposed)return;
+            disposed=true;
+            ambience.Stop();reactions.Stop();effects.Stop();referee.Stop();
+            ambience.clip=null;
+            foreach(var clip in new[]{crowd,cheer,gasp,whistle,fullTime,net,post,bounce,step}) UnityEngine.Object.Destroy(clip);
+            foreach(var list in new[]{taps,kicks,shots})foreach(var clip in list)UnityEngine.Object.Destroy(clip);
+        }
+    }
+}
