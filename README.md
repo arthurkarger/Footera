@@ -32,3 +32,6 @@ O workflow manual **Actions > Build Footera > Run workflow** aceita Android ou S
 ## Desempenho
 
 O jogo solicita 60 FPS e simula a partida a 60 passos por segundo. A IA recalcula o posicionamento aproximadamente oito vezes por segundo. O campo usa uma malha estática e os atletas compartilham malhas e material. A taxa de quadros efetiva depende de medição no dispositivo.
+
+## IA coletiva
+A IA avalia opções de apoio, espera, amplitude, infiltração, marcação e cobertura; mantém decisões por intervalos curtos e reorganiza papéis em mudanças de posse. A equipe adversária compara condução, passe, enfiada, lançamento e chute conforme espaço, pressão e trajetória. A simulação usa os sistemas de bola existentes. Os checks do editor incluem atribuição de pressão e transições; o balanceamento deve ser confirmado em partidas reais.

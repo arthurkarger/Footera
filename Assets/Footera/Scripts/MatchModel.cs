@@ -111,7 +111,7 @@ namespace Footera
             Notice = notice;
             delay = 1.15f;
             challengeLock = .85f;
-            brain.Reset();
+            brain.Restart();
         }
 
         public void Step(float dt, Commands input)

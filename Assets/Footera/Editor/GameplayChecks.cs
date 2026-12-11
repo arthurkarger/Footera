@@ -350,6 +350,29 @@ namespace Footera.Editor
         }
 
         [MenuItem("Footera/Run gameplay checks")]
+        static void CheckCollectiveAI()
+        {
+            var m=Fixture(new Vector2(14,4),Vector2.Zero);
+            var brain=new TeamBrain();
+            brain.Plan(m,Tick);
+            int pressCount=0;
+            for(int i=11;i<22;i++)
+            {
+                Require(!float.IsNaN(brain.Target[i].X) && !float.IsNaN(brain.Target[i].Y),"finite tactical target");
+                if(brain.Roles[i]==TeamBrain.Role.Press)pressCount++;
+            }
+            Require(pressCount==1 && brain.Presser[1]>11,"one outfield presser");
+            m.Owner=16;
+            m.Ball=m.Players[16].Position;
+            brain.Plan(m,Tick);
+            Require(brain.Roles[16]==TeamBrain.Role.Carry,"possession transition assigns carrier immediately");
+            Require(brain.Roles[brain.Presser[0]]==TeamBrain.Role.Press,"opponent transition appoints presser");
+            brain.Restart();
+            m.Owner=9;
+            brain.Plan(m,Tick);
+            Require(brain.Roles[9]==TeamBrain.Role.Carry,"restart clears tactical commitments");
+        }
+
         public static void Run()
         {
             PassCase(new Vector2(6,0),Vector2.Zero,false);
@@ -400,6 +423,7 @@ namespace Footera.Editor
             CheckShield();
             CheckDuel(false);
             CheckDuel(true);
+            CheckCollectiveAI();
             Debug.Log("Footera gameplay checks passed.");
         }
     }
