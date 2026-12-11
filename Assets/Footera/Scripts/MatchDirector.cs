@@ -14,7 +14,10 @@ namespace Footera
         Material material;
         Camera broadcast;
         Transform ball, marker, shadow;
-        Vector3 focus, followSpeed;
+        Vector3 focus, followSpeed, cameraOffset;
+        const float BroadcastFov=34f;
+        static readonly Vector3 BroadcastOffset=new Vector3(0,19,-25);
+        static readonly Vector3 CornerOffset=new Vector3(0,25,-29);
         float accumulated;
         readonly V2[] previousPositions=new V2[22];
         V2 previousBall;
@@ -44,8 +47,9 @@ namespace Footera
             broadcast.tag="MainCamera";
             broadcast.clearFlags=CameraClearFlags.SolidColor;
             broadcast.backgroundColor=new Color(.12f,.22f,.23f);
-            broadcast.fieldOfView=37;
+            broadcast.fieldOfView=BroadcastFov;
             broadcast.farClipPlane=170;
+            cameraOffset=BroadcastOffset;
             if(!FindAnyObjectByType<AudioListener>()) broadcast.gameObject.AddComponent<AudioListener>();
             audio=new StadiumAudio(transform,match);
             Capture();
@@ -84,7 +88,8 @@ namespace Footera
                     {
                         focus=World(match.Ball);
                         followSpeed=Vector3.zero;
-                        broadcast.fieldOfView=37;
+                        cameraOffset=BroadcastOffset;
+                        broadcast.fieldOfView=BroadcastFov;
                     }
                     Capture();
                 }
@@ -121,12 +126,30 @@ namespace Footera
             bool celebrating=match.State==Phase.Celebrating;
             marker.gameObject.SetActive(!celebrating);
             marker.position=players[match.Selected].Root.position;
-            var target=World(match.Ball)*.80f+players[match.Selected].Root.position*.20f;
-            target+=World(MatchModel.Limit(match.BallVelocity*.10f,2.8f));
+            // Tele-broadcast framing: stable side view, close to play, with space ahead.
+            // Use interpolated positions so the camera follows the same motion the player sees.
+            var groundBall=new Vector3(ballTarget.x,0,ballTarget.z);
+            var selected=players[match.Selected].Root.position;
+            selected.y=0;
+            var target=groundBall+Vector3.ClampMagnitude((selected-groundBall)*.23f,3f);
+            var lead=World(match.BallVelocity);
+            lead.z*=.55f;
+            target+=Vector3.ClampMagnitude(lead*.15f,3.5f);
+            float longPass=0;
+            if(match.Owner<0 && match.IntendedReceiver>=0)
+            {
+                var destination=World(match.ReceivePoint);
+                var remaining=destination-groundBall;
+                longPass=Mathf.SmoothStep(0,1,Mathf.InverseLerp(12,32,remaining.magnitude));
+                target+=Vector3.ClampMagnitude(remaining*.17f,4.5f)*longPass;
+            }
+            // Give aerial play extra headroom, without zooming out for every fast shot.
+            float aerial=Mathf.InverseLerp(1.2f,4.5f,ballTarget.y);
+            target.y=.55f*aerial;
             if(match.CornerReady)
             {
                 var area=new Vector3(Mathf.Sign(match.Ball.X)*43,0,0);
-                target=Vector3.Lerp(World(match.Ball),area,.51f);
+                target=Vector3.Lerp(groundBall,area,.51f);
             }
             float cinematic=0;
             if(celebrating && match.CelebratingPlayer>=0)
@@ -136,10 +159,17 @@ namespace Footera
             }
             target.x=Mathf.Clamp(target.x,Mathf.Lerp(-47,-53,cinematic),Mathf.Lerp(47,53,cinematic));
             target.z=Mathf.Clamp(target.z,-32,32);
-            focus=Vector3.SmoothDamp(focus,target,ref followSpeed,celebrating?.22f:.17f,110,dt);
-            float zoom=match.CornerReady?1.58f:1+Mathf.Clamp01(match.BallVelocity.Length()/34f)*.12f;
-            broadcast.fieldOfView=Mathf.Lerp(broadcast.fieldOfView,Mathf.Lerp(37*zoom,30,cinematic),1-Mathf.Exp(-4*dt));
-            broadcast.transform.position=focus+Vector3.Lerp(new Vector3(0,25,-29),new Vector3(0,8,-12),cinematic);
+            // Smooth pan and zoom independently. Keep the gameplay camera side fixed.
+            float smoothTime=celebrating?.22f:match.CornerReady?.26f:.15f;
+            if(dt<=0) { focus=target; followSpeed=Vector3.zero; }
+            else focus=Vector3.SmoothDamp(focus,target,ref followSpeed,smoothTime,110,dt);
+            float playFov=BroadcastFov+Mathf.Max(4f*longPass,2f*aerial);
+            float desiredFov=Mathf.Lerp(match.CornerReady?56f:playFov,30f,cinematic);
+            var desiredOffset=Vector3.Lerp(match.CornerReady?CornerOffset:BroadcastOffset,new Vector3(0,8,-12),cinematic);
+            float blend=dt<=0?1:1-Mathf.Exp(-5*dt);
+            broadcast.fieldOfView=Mathf.Lerp(broadcast.fieldOfView,desiredFov,blend);
+            cameraOffset=Vector3.Lerp(cameraOffset,desiredOffset,blend);
+            broadcast.transform.position=focus+cameraOffset;
             broadcast.transform.LookAt(focus);
         }
 
