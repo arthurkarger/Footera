@@ -16,6 +16,7 @@ namespace Footera
         public Vector2 Boot => Foot(Age);
         Vector2 Foot(float age) => Direction*Reach(age)+bootSide*Bound(age/.07f,0,1);
         public bool Slide, PlayedBall;
+        internal bool Missed { get; private set; }
         public bool Active => Left>0;
         float Age => (Slide?.52f:.31f)-Left;
         public float Speed => Slide ? Bound(EntrySpeed+1.8f,4,9)*(1-Age/.62f) : 2.4f;
@@ -23,7 +24,7 @@ namespace Footera
         public void Begin(Footballer p,int owner,Vector2 direction,bool slide,float height,float distance=1.35f,float closing=0,Vector2? ball=null)
         {
             Slide=slide;
-            PlayedBall=false;
+            PlayedBall=Missed=false;
             Carrier=owner;
             Direction=Unit(direction,p.Facing);
             // Choose the nearer boot before committing. Its path cannot follow a later cut.
@@ -45,8 +46,15 @@ namespace Footera
 
         public void Tick(float dt)
         {
+            // A missed lunge needs an extra plant before another change of direction.
+            if(Active && Left<=dt && !PlayedBall)
+            {
+                Missed=true;
+                Recovery+=.06f+.14f*Bound(EntrySpeed/MatchTuning.Sprint,0,1);
+            }
             Left=Math.Max(0,Left-dt);
             Recovery=Math.Max(0,Recovery-dt);
+            if(Recovery<=0) Missed=false;
         }
 
         float Reach(float age)
@@ -86,7 +94,7 @@ namespace Footera
             if(delta.LengthSquared()>8) return;
             var axis=Unit(delta,p.Facing);
             if(Vector2.Dot(p.Facing,axis)<.52f) return;
-            var relative=runner.Velocity-p.Velocity;
+            var relative=ObservedRun-p.Velocity;
             float closing=-Vector2.Dot(relative,axis);
             float distance=delta.Length();
             var toDefender=p.Position-runner.Position;
@@ -96,7 +104,11 @@ namespace Footera
             if(behind || visible<.08f || closing< -2.4f) return;
             float exposure=runner.Dribble.Exposure;
             float step=Bound(distance/Math.Max(1,closing)*.54f,.05f,.15f);
-            var touch=delta+relative*step+Limit((BallVelocity-runner.Velocity)*step,.28f);
+            // On a head-on approach the planting leg brakes lateral momentum.
+            // Project our own committed step instead of aiming for a running stride.
+            var drift=p.Velocity-axis*Vector2.Dot(p.Velocity,axis);
+            var plant=drift*Bound((closing-4)*.09f,0,.7f);
+            var touch=delta+(relative+plant)*step+Limit((BallVelocity-runner.Velocity)*step,.28f);
             float along=Vector2.Dot(touch,axis);
             float across=Math.Abs(touch.X*axis.Y-touch.Y*axis.X);
             if(along<.05f || across>.57f || visible<.22f && runner.Dribble.Shield>.5f) return;
@@ -129,6 +141,14 @@ namespace Footera
                 float ballHit=Height<.58f && !KeeperDistributing && !attempt.PlayedBall && (Owner<0 || Players[Owner].Team!=player.Team)
                     ?attempt.Contact(player,before,Ball,.32f,dt):float.PositiveInfinity;
                 if(ballHit>firstBody) ballHit=float.PositiveInfinity;
+                if(ballHit<=1 && Owner>=0)
+                {
+                    var runner=Players[Owner];
+                    if(Screened(Vector2.Lerp(player.PreviousPosition,player.Position,ballHit),
+                        Vector2.Lerp(runner.PreviousPosition,runner.Position,ballHit),
+                        Vector2.Lerp(before,Ball,ballHit),runner.Dribble.Shield))
+                        ballHit=float.PositiveInfinity;
+                }
                 float bodyHit=float.PositiveInfinity;
                 int other=-1;
                 for(int j=(1-player.Team)*11;j<(2-player.Team)*11;j++)
@@ -259,7 +279,8 @@ namespace Footera
                     carrier.Dribble.Lean(impact);
                     var forward=Unit(carrier.Velocity,carrier.Facing);
                     float difference=Vector2.Dot(carrier.Velocity-defender.Velocity,forward);
-                    if(difference>0) carrier.Velocity-=forward*Math.Min(difference,impact*.65f);
+                    float across=Bound(Vector2.Dot(forward,toward)*2,0,1);
+                    if(difference>0) carrier.Velocity-=forward*Math.Min(difference,impact*.65f*across);
                 }
             }
             a.Velocity+=axis*(closing*(1-share));

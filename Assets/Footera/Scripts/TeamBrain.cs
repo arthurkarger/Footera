@@ -189,8 +189,9 @@ namespace Footera
                 Vector2.DistanceSquared(p.Position,m.Ball)<36)
             {
                 sprint=Vector2.DistanceSquared(p.Position,m.Ball)>13 ||
-                    Vector2.Dot(m.Ball-p.Position,m.Players[m.Owner].Velocity)>1;
-                return m.Contain(p,Vector2.Zero,false);
+                    Vector2.Dot(m.Ball-p.Position,m.ObservedRun)>1 ||
+                    Vector2.Dot(p.Velocity,m.ObservedRun)>24 && Vector2.Dot(p.Position-m.Ball,m.ObservedRun)<7;
+                return m.Contain(p,Vector2.Zero,false,sprint);
             }
             sprint=(urgent && gap>12) || ((role==Role.Run || role==Role.Overlap) && gap>36);
             // Players need to see a new delivery before changing course. Continue the previous stride.

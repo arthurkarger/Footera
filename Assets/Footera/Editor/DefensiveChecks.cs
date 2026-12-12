@@ -63,8 +63,76 @@ namespace Footera.Editor
                 "switch cancels an uncommitted tackle");
         }
 
+        static MatchModel RunningDuel(float lead,float width)
+        {
+            // Start a running phase with no stale read of a stationary carrier.
+            var m=new MatchModel{State=Phase.Playing,Owner=9,Selected=9,LastTouch=0};
+            for(int i=0;i<22;i++)
+            {
+                var p=m.Players[i];
+                p.Position=new Vector2(i<11?-45:-38,(p.Slot-5)*4);
+                p.Velocity=Vector2.Zero;
+                p.Facing=Vector2.UnitX*p.Attack;
+            }
+            var runner=m.Players[9];
+            var rival=m.Players[14];
+            runner.Position=Vector2.Zero;
+            m.Ball=Vector2.UnitX*.53f;
+            m.Height=MatchModel.BallRadius;
+            runner.Velocity=m.BallVelocity=Vector2.UnitX*7;
+            rival.Position=runner.Position+new Vector2(-lead,width);
+            rival.Facing=runner.Facing;
+            rival.Velocity=runner.Velocity;
+            runner.Dribble.Begin();
+            return m;
+        }
+
+        static void CheckSprintPursuit()
+        {
+            foreach(int side in new[]{-1,1})
+            {
+                var m=RunningDuel(2.5f,.9f*side);
+                var runner=m.Players[9];
+                var rival=m.Players[14];
+                var sprint=new Commands{Move=Vector2.UnitX*.9f,Sprint=true,TouchAssist=true};
+                float longest=0;
+                for(int i=0;i<180;i++)
+                {
+                    m.Step(Tick,sprint);
+                    longest=Math.Max(longest,Vector2.Distance(m.Ball,runner.Position));
+                    Require(m.Owner==9 && runner.Position.X-rival.Position.X>1,
+                        "a straight chase cannot erase a clear lead in three seconds");
+                    Require(rival.Velocity.LengthSquared()<9.61f*9.61f,"pursuit respects sprint speed");
+                }
+                Require(runner.Position.X>27 && longest>1.05f && longest<1.4f,
+                    "open sprint uses the outer stick band and a playable longer touch");
+                for(int i=0;i<120 && m.Owner==9;i++) m.Step(Tick,default);
+                Require(m.Owner!=9 && m.LastTouch==1,"stopping gives the chaser time to get around the hip");
+
+                m=RunningDuel(.55f,side);
+                for(int i=0;i<60;i++) m.Step(Tick,sprint);
+                Require(m.Owner==9 && m.Players[9].Dribble.Shield>.2f &&
+                    (m.Ball.Y-m.Players[9].Position.Y)*side<0,"protect the far foot in a shoulder race");
+
+                m=RunningDuel(-.75f,side);
+                for(int i=0;i<120 && m.Owner==9;i++) m.Step(Tick,sprint);
+                Require(m.Owner!=9 && m.LastTouch==1,"a defender ahead can still step across a straight run");
+
+                m=RunningDuel(-1.4f,1.35f*side);
+                rival=m.Players[14];
+                rival.Facing=-Vector2.UnitX;
+                rival.Velocity=rival.Facing*6;
+                rival.Tackle.Begin(rival,9,rival.Facing,false,m.Height);
+                for(int i=0;i<26;i++) m.Step(Tick,sprint);
+                Require(!rival.Tackle.Active && !rival.Tackle.PlayedBall && rival.Tackle.Recovery>.28f &&
+                    rival.Velocity.Length()<3 && m.Owner==9 && m.Players[9].Position.X-rival.Position.X>2,
+                    "a missed running tackle costs balance and time to turn");
+            }
+        }
+
         static void CheckRecoveryRuns()
         {
+            CheckSprintPursuit();
             // Run at a settled line, then at one retreating from a turnover.
             foreach(bool counter in new[]{false,true})
             foreach(int side in new[]{-1,1})

@@ -244,9 +244,10 @@ namespace Footera
             }
             if(pressure<1.85f || room<.9f) plan.FakeUntil=plan.BurstUntil=0;
             plan.Route=route;
-            plan.Shield=pressure<2.15f && (ahead<.75f || room<1.35f);
+            bool escaping=Vector2.Dot(offset,route)<-.45f && room>1.6f && Vector2.Dot(route,drive)>.6f;
+            plan.Shield=!escaping && pressure<2.15f && (ahead<.75f || room<1.35f);
             plan.Sprint=!plan.Shield && clock>=plan.FakeUntil &&
-                (clock<plan.BurstUntil && room>1.2f || room>3 && pressure>3.2f && depth<37);
+                (escaping && depth<37 || clock<plan.BurstUntil && room>1.2f || room>3 && pressure>3.2f && depth<37);
             plan.Pace=clock<plan.FakeUntil?.57f:plan.Shield?.72f:duel && !plan.Sprint?.84f:1;
             float score=4.1f+Bound(room,0,4)*1.33f+Math.Min(pressure,5)*.52f+
                 Vector2.Dot(route,drive)*1.8f+(wing?1.2f:back?-1:0);

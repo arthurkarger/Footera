@@ -238,8 +238,18 @@ namespace Footera
             int manualId=Attacking || manualDefense ? Selected : -1;
             brain.Plan(this,dt,manualDefense?Selected:-1,Owner>=0 && Owner==manualId);
             if(Owner>=0 && Owner!=manualId) protecting=brain.ProtectCarry(Owner);
+            ObserveRun(dt);
             ReadManualChallenge(input,aim);
 
+            float carrySpeed=0;
+            var drive=aim;
+            if(Owner>=0)
+            {
+                var runner=Players[Owner];
+                bool run=input.Sprint;
+                if(manualId!=Owner) drive=brain.Movement(this,Owner,out run);
+                carrySpeed=runner.Dribble.RunSpeed(this,runner,drive,run,protecting,dt);
+            }
             var beforeChallenge=Ball;
             int challenger=Owner>=0?brain.Presser[1-Players[Owner].Team]:-1;
             int nearestMarker=Owner>=0?Nearest(1-Players[Owner].Team,Ball):-1;
@@ -259,7 +269,7 @@ namespace Footera
                 p.TacklePose = Math.Max(0, p.TacklePose - dt);
                 p.SavePose = Math.Max(0, p.SavePose - dt);
                 bool sprint=false;
-                Vector2 direction = manual ? aim : brain.Movement(this,i,out sprint);
+                Vector2 direction = i==Owner ? drive : manual ? aim : brain.Movement(this,i,out sprint);
                 bool receiving = Owner < 0 && i == intendedReceiver;
                 if (receiving)
                 {
@@ -280,7 +290,7 @@ namespace Footera
                     direction=Limit((drop-p.Position)*1.2f,1);
                 else if(manual && !Attacking && input.Pressure)
                 {
-                    direction=Owner>=0 && !KeeperDistributing ? Contain(p,aim,true) :
+                    direction=Owner>=0 && !KeeperDistributing ? Contain(p,aim,true,input.Sprint) :
                         Limit((brain.PressurePoint-p.Position)*.88f+aim*.65f,1);
                 }
                 else if(manual && !Attacking && Owner>=0 && !input.Sprint)
@@ -288,10 +298,12 @@ namespace Footera
                 else if (manual && Owner < 0 && !Attacking && aim.LengthSquared() < .02f && BallMode == BallState.Loose)
                     direction = Limit((Ball - p.Position) * .55f, 1);
 
-                float speed = i == Owner ? MatchTuning.Dribble : MatchTuning.Run;
-                if (manual && input.Sprint || receiving || sprint)
-                    speed = i == Owner ? MatchTuning.SprintCarry : MatchTuning.Sprint;
-                if (protecting && i == Owner) speed *= .65f;
+                bool sprinting=manual && input.Sprint || receiving || sprint;
+                float speed=sprinting?MatchTuning.Sprint:MatchTuning.Run;
+                // Leave fine stick control intact below the sprint band.
+                if(manual && input.Sprint && !receiving && !input.Pressure && !protecting && !HighBall)
+                    direction=Limit(direction*(1+.11f*Bound((direction.Length()-.64f)/.26f,0,1)),1);
+                if(i==Owner) speed=protecting?carrySpeed*.65f:carrySpeed;
                 bool keeperAI = p.Slot == 0 && i != Owner && !receiving;
                 if (p.Slot == 0)
                 {
@@ -325,9 +337,28 @@ namespace Footera
                     if(desired.LengthSquared()<.01f) acceleration=67;
                     else if(Vector2.Dot(desired,p.Velocity)<.45f*p.Velocity.LengthSquared()) acceleration=60;
                 }
-                else if(marking && p.Velocity.LengthSquared()>12 && Vector2.Dot(p.Velocity,desired)<0)
-                    acceleration=21;
-                if(marking && p.Tackle.Recovery>0) acceleration=Math.Min(acceleration,17);
+                else if(marking && !p.Tackle.Active)
+                {
+                    // A plant can shed speed quickly, but it cannot turn braking
+                    // force into sideways acceleration or a backwards sprint.
+                    float motion=p.Velocity.LengthSquared();
+                    float along=Vector2.Dot(desired,p.Velocity);
+                    if(motion>12 && along<.72f*motion && desired.LengthSquared()>4)
+                        acceleration=Math.Min(acceleration,along<0?21:MatchTuning.Acceleration);
+                    float forward=Vector2.Dot(p.Facing,desired);
+                    desired=Limit(desired,5.2f+Math.Max(0,forward)*.55f);
+                }
+                if(!keeperAI && !p.Tackle.Active && p.Tackle.Recovery>0 && (marking || p.Tackle.Missed))
+                {
+                    acceleration=Math.Min(acceleration,17);
+                    if(p.Tackle.Missed)
+                    {
+                        float plant=Bound((p.Tackle.Recovery-.16f)*4,0,1);
+                        desired*=1-.82f*plant;
+                        if(plant>.45f && desired.LengthSquared()<p.Velocity.LengthSquared())
+                            acceleration=MatchTuning.Braking;
+                    }
+                }
                 if(p.Slot==0 && p.KeeperDiveLeft>0) acceleration=46;
                 else if(p.Jump.Height>0) acceleration=2.4f;
                 else if(p.Jump.Landing>0) acceleration*=.54f;
@@ -351,6 +382,8 @@ namespace Footera
                     if(p.KeeperDiveLeft<=0 && p.KeeperRecovery<.25f) p.Facing=Unit(Ball-p.Position,p.Facing);
                 }
                 else if(p.Tackle.Active) p.Facing=p.Tackle.Direction;
+                else if(marking && !manual && direction.LengthSquared()>.5f && p.Velocity.LengthSquared()>1)
+                    p.Facing=p.Dribble.Turn(p.Facing,desired,p.Velocity.Length(),dt);
                 else if((BallMode==BallState.Shot && p.Team!=LastTouch &&
                     Vector2.DistanceSquared(Ball,p.Position)<100 && Vector2.Dot(Ball-p.Position,BallVelocity)<0) ||
                     (manual && input.Pressure) || waitingToIntercept || (marking && manual && !input.Sprint &&
