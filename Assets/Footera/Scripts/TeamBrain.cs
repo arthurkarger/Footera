@@ -36,6 +36,8 @@ namespace Footera
             previousTeam=-1;
             previousFlight=0;
             returnPlayer=-1;
+            dribbleOwner=-1;
+            dribbleUntil=0;
             lastCarrier=-2;
             initial=true;
             clock=nextPlan=transitionEnd=0;
@@ -52,6 +54,7 @@ namespace Footera
             int carrier=m.Owner>=0?m.Owner:m.IntendedReceiver;
             int team=carrier>=0?m.Players[carrier].Team:-1;
             bool changed=initial || lastCarrier!=carrier || controlled!=manual || previousMode!=m.BallMode;
+            if(m.Owner!=dribbleOwner) dribbleOwner=-1;
             if(!changed && clock<nextPlan) return;
             nextPlan=clock+MatchTuning.TeamScan;
             controlled=manual;
@@ -222,7 +225,9 @@ namespace Footera
             var role=Roles[id];
             bool urgent=role==Role.Press || role==Role.Mark || role==Role.Recover || role==Role.Rebound;
             sprint=(urgent && gap>12) || ((role==Role.Run || role==Role.Overlap) && gap>36) ||
-                (role==Role.Carry && Phases[p.Team]==TeamPhase.Counter && gap>25);
+                (role==Role.Carry && gap>9 && id==m.Owner && p.Slot!=0 &&
+                    Space(m,p.Team,p.Position)>3.2f &&
+                    CarryClearance(m,p,Unit(delta,p.Facing),4)>2.5f);
             // Players need to see a new delivery before changing course. Continue the previous stride.
             if(m.Owner<0 && m.IntendedReceiver>=0 && m.LastTouch!=p.Team &&
                 m.FlightTime<MatchTuning.Reaction+(p.Slot%3)*.014f)
@@ -233,7 +238,8 @@ namespace Footera
             if(role==Role.Hold && gap<1) return Vector2.Zero;
             // A close return option checks its run so the passing angle survives the next touch.
             float pace=role==Role.Return && gap<225 && Phases[p.Team]!=TeamPhase.Counter?.56f:
-                role==Role.Shape || role==Role.Width?.75f:1;
+                role==Role.Shape || role==Role.Width?.75f:
+                role==Role.Carry && id==m.Owner && ProtectCarry(m,id)?.72f:1;
             var direction=Limit(delta*(urgent?1.4f:.67f),pace);
             // Local steering is secondary to tactical targets. Never repel a receiver or active challenger.
             if(SpacingPriority(role)>0 && gap>.16f && id!=m.Owner && id!=m.IntendedReceiver)
