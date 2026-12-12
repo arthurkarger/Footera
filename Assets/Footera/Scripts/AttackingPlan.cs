@@ -15,7 +15,7 @@ namespace Footera
             var carrier=m.Players[id];
             var sign=carrier.Attack;
             var origin=m.Owner<0?m.ReceivePoint:carrier.Position;
-            float side=origin.Y==0?sign:Math.Sign(origin.Y);
+            float side=Math.Abs(origin.Y)>3?Math.Sign(origin.Y):ballSide[team];
             float limit=m.OnsideDepth(carrier)-.65f;
             bool counter=Phases[team]==TeamPhase.Counter;
             bool wide=m.OnWing || m.Crossing;
@@ -28,9 +28,7 @@ namespace Footera
                     returnUntil=clock+1.65f;
                 }
             }
-            else if(changed || Roles[id]!=Role.Carry || Reconsider(id,false))
-                Assign(id,Role.Carry,CarryTarget(m,id));
-            else reserved[id]=true;
+            else Assign(id,Role.Carry,carrier.Position);
 
             // Fill the near post, far post and cutback lanes before allocating general support.
             bool combination=returnPlayer>=0 && clock<returnUntil && !reserved[returnPlayer] &&
@@ -39,8 +37,20 @@ namespace Footera
             if(combination && !wide)
             {
                 var passer=m.Players[returnPlayer];
-                Assign(returnPlayer,Role.Return,new Vector2(sign*Math.Min(limit,origin.X*sign+6),
-                    origin.Y+(passer.Position.Y>origin.Y?7:-7)));
+                float flank=passer.Position.Y>origin.Y?1:-1;
+                var give=new Vector2(sign*Math.Min(limit,origin.X*sign+(counter?9:6)),origin.Y+flank*7);
+                var other=new Vector2(give.X,origin.Y-flank*7);
+                // Go beyond the marker on the free side, without crossing a clear channel.
+                if(Lane(m,team,origin,give)<1 && Lane(m,team,origin,other)>2 &&
+                    Vector2.DistanceSquared(passer.Position,other)<225) give=other;
+                Assign(returnPlayer,Role.Return,give);
+            }
+            // Reserve the weak-side outlet before the near-side support auction.
+            int outside=team*11+(side*sign>0?5:8);
+            if(Math.Abs(origin.Y)>7 && !reserved[outside] && origin.X*sign<36)
+            {
+                float depth=origin.X*sign+(counter?13:6);
+                Assign(outside,Role.Width,new Vector2(sign*Math.Min(limit,depth),-side*(counter?20:23)));
             }
             if(wide)
             {
@@ -106,8 +116,15 @@ namespace Footera
                 if(Vector2.DistanceSquared(origin,point)<25) continue;
                 int i=BestFit(m,team,point,Role.Support);
                 if(i<0) return;
-                float utility=Math.Min(4,Lane(m,team,origin,point))*1.4f+Space(m,team,point)*.65f
-                    -Vector2.Distance(m.Players[i].Position,point)*.27f;
+                var mate=m.Players[i];
+                float distance=Vector2.Distance(mate.Position,point);
+                float arrival=Bound(distance/MatchTuning.Run,0,.5f);
+                var next=origin+Limit(m.Players[m.Owner>=0?m.Owner:m.IntendedReceiver].Velocity*arrival,2.6f);
+                float utility=Math.Min(4,Lane(m,team,next,point))*1.4f+Math.Min(6,Space(m,team,point))*.65f
+                    -distance*.27f+Vector2.Dot(Unit(point-mate.Position,mate.Facing),mate.Velocity)*.11f;
+                // An open outlet can check its run instead of constantly chasing the ball.
+                if(distance<2 && Lane(m,team,next,mate.Position)>2 && Space(m,team,mate.Position)>2.5f &&
+                    mate.Position.X*sign<limit) point=mate.Position;
                 for(int j=team*11+1;j<(team+1)*11;j++)
                     if(reserved[j] && Vector2.DistanceSquared(point,Target[j])<30) utility-=6;
                 if(Roles[i]==Role.Support && Vector2.DistanceSquared(Target[i],point)<9) utility+=1.5f;
@@ -177,45 +194,6 @@ namespace Footera
             for(int j=(1-team)*11+1;j<(2-team)*11;j++)
                 if(!m.Players[j].SentOff) space=Math.Min(space,Vector2.Distance(point,m.Players[j].Position));
             return space;
-        }
-
-        int dribbleOwner=-1;
-        Vector2 dribbleDirection;
-        float dribbleUntil;
-
-        Vector2 CarryTarget(MatchModel m,int id)
-        {
-            var p=m.Players[id];
-            var forward=new Vector2(p.Attack,0);
-            float pressure=Space(m,p.Team,p.Position);
-            bool newCarrier=dribbleOwner!=id;
-            if(newCarrier) { dribbleOwner=id;dribbleUntil=0;dribbleDirection=forward; }
-            // Maintain the chosen route for a few touches unless it becomes blocked.
-            if(clock<dribbleUntil && CarryClearance(m,p,dribbleDirection,3)>1.15f)
-                return ClampField(p.Position+dribbleDirection*5,1.2f);
-            Vector2 result=forward;
-            float best=float.NegativeInfinity;
-            for(int k=-3;k<=3;k++)
-            {
-                float angle=k*.44f;
-                var direction=new Vector2(p.Attack*(float)Math.Cos(angle),(float)Math.Sin(angle));
-                var point=ClampField(p.Position+direction*5,1.2f);
-                if(Vector2.DistanceSquared(point,p.Position)<5) continue;
-                float clear=CarryClearance(m,p,direction,4.5f);
-                float score=Math.Min(4,clear)*1.75f+Math.Min(5,Space(m,p.Team,point))*.75f+
-                    Vector2.Dot(direction,forward)*2.1f+Vector2.Dot(direction,p.Facing)*.75f+
-                    Vector2.Dot(direction,dribbleDirection)*.65f;
-                if(pressure<3 && clear<1.15f)score-=4;
-                if(Math.Abs(point.Y)>30)score-=1.4f;
-                if(p.Position.X*p.Attack>30)score-=Math.Abs(point.Y)*.11f;
-                if(WideRole(p) && p.Position.X*p.Attack<29)
-                    score+=Math.Sign(p.Anchor.Y)*direction.Y*.65f;
-                if(score>best){best=score;result=direction;}
-            }
-            // A defender closing directly ahead can be beaten by planting and cutting sideways.
-            dribbleDirection=result;
-            dribbleUntil=clock+(pressure<3?.34f:.56f);
-            return ClampField(p.Position+result*5,1.2f);
         }
 
         static Vector2 ChannelRun(MatchModel m,Footballer runner,Footballer carrier,Vector2 support)

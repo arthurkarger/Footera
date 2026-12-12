@@ -60,6 +60,7 @@ namespace Footera
         void ReadChallenge(int marker,float dt)
         {
             var p=Players[marker];
+            if(KeeperDistributing) { p.Tackle.ReadTime=0;return; }
             var runner=Players[Owner];
             var delta=Ball-p.Position;
             var axis=Unit(delta,p.Facing);
@@ -71,7 +72,13 @@ namespace Footera
             bool canRead=!p.SentOff && p.Tackle.Recovery<=0 &&
                 p.Fallen<=0 && !p.Jump.Active && closing> -2 && distance<1.55f+anticipation &&
                 alignment>.58f && !(behind && (p.Cautions>0 || distance>1.1f));
-            if(!canRead) { p.Tackle.ReadTime=0;return; }
+            if(!canRead)
+            {
+                // A brief shielding touch interrupts a tackle, not awareness of the duel.
+                bool tracking=distance<2.2f && alignment>.4f && !behind && p.Tackle.Recovery<=0;
+                p.Tackle.ReadTime=tracking?Math.Max(0,p.Tackle.ReadTime-dt*.6f):0;
+                return;
+            }
             p.Tackle.ReadTime+=dt;
             if(challengeLock>0 || p.Tackle.ReadTime<MatchTuning.Reaction) return;
             var predicted=delta+(runner.Velocity-p.Velocity)*.115f;
@@ -79,13 +86,33 @@ namespace Footera
             bool slide=distance>1.48f && distance<2.65f && closing>2 && closing<13 && !behind &&
                 p.Cautions==0 && !InKeeperArea(p,Ball) && runner.Velocity.LengthSquared()>15 &&
                 across<.65f && alignment>.74f && Vector2.Dot(axis,predicted)>.26f;
-            // A booked or wrong-footed player stays upright and screens if the runner
-            // is likely to be between the ball and the tackler at foot extension.
-            bool exposed=Vector2.Dot(Ball-runner.Position,p.Position-runner.Position)>0;
-            if(!exposed && (behind || p.Cautions>0 || InKeeperArea(p,Ball))) return;
-            if(slide && (closing>10 || !exposed || p.Velocity.LengthSquared()>49)) return;
-            if(slide || distance<1.55f)
-                p.Tackle.Begin(p,Owner,delta+Limit(runner.Velocity*.10f,.42f),slide,Height);
+            if(slide && (closing>10 || p.Velocity.LengthSquared()>49 ||
+                Vector2.Dot(Ball-runner.Position,p.Position-runner.Position)<=0)) return;
+            if(!slide && distance>=1.55f) return;
+
+            // Test the approach to the ball against the runner's projected body.
+            // If the leg would have to go through the opponent, keep jockeying.
+            float lead=slide?.105f:.15f;
+            var step=Limit(p.Velocity*lead,.58f);
+            var body=runner.Position+runner.Velocity*lead-p.Position-step;
+            var touch=delta+Limit((BallVelocity-runner.Velocity)*.06f,.25f)+runner.Velocity*lead-step;
+            var aim=delta+Limit(runner.Velocity*.10f,.42f);
+            var line=Unit(aim,axis);
+            float along=Vector2.Dot(body,line);
+            float width=slide || p.Cautions>0 || InKeeperArea(p,Ball)?.54f:.40f;
+            if(along>0 && along<Vector2.Dot(touch,line)+.06f && (body-line*along).LengthSquared()<width*width) return;
+            if(!slide)
+            {
+                // A standing tackle extends after the plant. Demand a visible gap
+                // between ball and boots, especially when the carrier is turning.
+                float exposure=Vector2.Dot(runner.Position-Ball,axis);
+                float separation=Vector2.DistanceSquared(Ball,runner.Position);
+                float escape=Vector2.Dot(BallVelocity-runner.Velocity,axis);
+                if(behind || exposure<.12f || separation<.10f || escape>2.6f) return;
+                if(closing>8 || across>.55f || Vector2.Dot(axis,touch)<-.26f) return;
+                if(distance>1.22f && closing<1.1f && exposure<.48f) return;
+            }
+            p.Tackle.Begin(p,Owner,aim,slide,Height);
         }
 
         bool ResolveChallenges(Vector2 before,float dt,float firstBody=1)

@@ -171,6 +171,85 @@ namespace Footera.Editor
             }
         }
 
+        static void CheckContextualPlay()
+        {
+            for(int team=0;team<2;team++)
+            {
+                int start=team*11, other=(1-team)*11, sign=team==0?1:-1;
+                var axis=Vector2.UnitX*sign;
+                var m=Fixture(Vector2.Zero,Vector2.Zero);
+                var brain=new TeamBrain();
+                for(int n=0;n<11;n++)
+                {
+                    m.Players[start+n].Position=new Vector2(-40,5*(n-5))*sign;
+                    m.Players[other+n].Position=new Vector2(40,5*(n-5))*sign;
+                }
+                int wing=start+8;
+                var runner=m.Players[wing];
+                m.Owner=wing;
+                m.LastTouch=team;
+                runner.Position=new Vector2(0,16)*sign;
+                runner.Facing=axis;
+                m.Ball=runner.Position+axis*.5f;
+                var marker=m.Players[other+3];
+                marker.Position=runner.Position+axis*3.8f;
+                marker.Velocity=new Vector2(-2,1)*sign;
+                brain.Plan(m,Tick);
+                var feint=brain.Target[wing]-runner.Position;
+                Require(brain.Roles[start+5]==TeamBrain.Role.Width &&
+                    brain.Target[start+5].Y*sign< -15,"keep the far wing available for a switch");
+                for(int tick=1;tick<=12;tick++)
+                {
+                    brain.Plan(m,Tick);
+                    brain.PlayBall(m,wing,tick*Tick);
+                }
+                var cut=brain.Target[wing]-runner.Position;
+                Require(m.Owner==wing && feint.Y*cut.Y<0 && cut.X*sign>0,
+                    "winger shows one way then cuts past a closing marker");
+
+                // The same keeper should prefer an open short outlet, then abandon it
+                // if a defender steps across the lane during the preparation.
+                m.Owner=start;
+                var g=m.Players[start];
+                g.Position=-axis*47;
+                g.Facing=axis;
+                m.Ball=g.Position+axis*.5f;
+                for(int n=1;n<11;n++) m.Players[start+n].Position=new Vector2(-10,3*n-16)*sign;
+                m.Players[start+2].Position=new Vector2(-32,0)*sign;
+                marker.Position=axis*20;
+                marker.Velocity=Vector2.Zero;
+                brain.Restart();
+                brain.Plan(m,Tick);
+                brain.PlayBall(m,start,.10f);
+                Require(m.Owner==start,"keeper looks up before releasing");
+                brain.PlayBall(m,start,.6f);
+                Require(m.IntendedReceiver==start+2 && m.BallMode==BallState.GroundPass,
+                    "keeper uses an unmarked outlet");
+                m.Owner=start;
+                brain.Restart();
+                brain.Plan(m,Tick);
+                marker.Position=-axis*39;
+                for(int tick=0;tick<45 && m.Owner==start;tick++)
+                {
+                    brain.Plan(m,Tick);
+                    brain.PlayBall(m,start,tick*Tick);
+                }
+                Require(m.IntendedReceiver>=0 && m.IntendedReceiver!=start+2 &&
+                    m.BallMode==BallState.LoftPass,"keeper changes the outlet when a lane closes");
+            }
+
+            var manual=ShotFixture(40,50,0);
+            manual.Players[14].Position=new Vector2(45,0);
+            for(int i=0;i<25;i++) manual.Step(Tick,default);
+            Require(manual.Owner==9 && manual.Selected==9 && manual.Players[11].KeeperState!=KeeperAction.Rush,
+                "no automatic finish or keeper rush through a covering defender");
+            var shot=ShotFixture(31,50,0);
+            shot.Shoot(9,Vector2.UnitY,.7f);
+            for(int i=0;i<10;i++) shot.Step(Tick,default);
+            Require(shot.Players[11].KeeperState!=KeeperAction.Dive &&
+                Math.Abs(shot.Players[11].Velocity.Y)<.1f,"keeper does not read the shot direction instantly");
+        }
+
         static void CheckHelper()
         {
             var m=Fixture(new Vector2(8,6),Vector2.Zero);
@@ -205,6 +284,18 @@ namespace Footera.Editor
             for(int n=0;n<90 && m.Owner==9;n++) m.Step(Tick,new Commands{Move=Vector2.UnitX});
             Require(m.Owner==11 && g.Motion.Kind==MotionKind.Catch &&
                 Vector2.DistanceSquared(g.Position,m.Ball)<.41f,"reach the exposed touch without a remote steal");
+
+            // A close catch must not start a cycle of immediate steals and recatches.
+            var catcher=g.Motion.Sequence;
+            for(int n=0;n<25;n++)
+            {
+                m.Step(Tick,default);
+                Require(m.Owner==11 && !m.Players[9].Tackle.Active &&
+                    (g.Motion.Kind!=MotionKind.Catch || g.Motion.Sequence==catcher),
+                    "screen the release instead of tackling the keeper after a catch");
+            }
+            for(int n=0;n<65 && m.Owner==11;n++) m.Step(Tick,default);
+            Require(m.Owner!=11 && m.LastPasser==11,"keeper restarts play after a close save");
 
             m=ShotFixture(30,49,0);
             g=m.Players[11];

@@ -23,6 +23,11 @@ namespace Footera
         readonly float[] nextDecision=new float[22];
         readonly bool[] reserved=new bool[22];
         readonly int[] localCount=new int[2];
+        readonly int[] ballSide={1,-1};
+        static readonly Vector2[] spreadDirections={
+            new Vector2(.7f,0),new Vector2(.495f,.7071f),Vector2.UnitY,new Vector2(-.495f,.7071f),
+            new Vector2(-.7f,0),new Vector2(-.495f,-.7071f),-Vector2.UnitY,new Vector2(.495f,-.7071f)
+        };
         int previousTeam=-1, lastCarrier=-2, controlled=-1;
         BallState previousMode;
         float previousFlight;
@@ -36,8 +41,9 @@ namespace Footera
             previousTeam=-1;
             previousFlight=0;
             returnPlayer=-1;
-            dribbleOwner=-1;
-            dribbleUntil=0;
+            plan=new Possession{Owner=-1};
+            Array.Fill(lastOutlet,-1);
+            ballSide[0]=1; ballSide[1]=-1;
             lastCarrier=-2;
             initial=true;
             clock=nextPlan=transitionEnd=0;
@@ -48,13 +54,13 @@ namespace Footera
             Array.Fill(Presser,-1);
         }
 
-        public void Plan(MatchModel m,float dt,int manual=-1)
+        public void Plan(MatchModel m,float dt,int manual=-1,bool manualCarrier=false)
         {
             clock+=dt;
             int carrier=m.Owner>=0?m.Owner:m.IntendedReceiver;
             int team=carrier>=0?m.Players[carrier].Team:-1;
             bool changed=initial || lastCarrier!=carrier || controlled!=manual || previousMode!=m.BallMode;
-            if(m.Owner!=dribbleOwner) dribbleOwner=-1;
+            if(m.Owner!=plan.Owner || manualCarrier) plan.Owner=-1;
             if(!changed && clock<nextPlan) return;
             nextPlan=clock+MatchTuning.TeamScan;
             controlled=manual;
@@ -86,6 +92,8 @@ namespace Footera
             }
             previousFlight=m.FlightTime;
             if(m.Owner<0 && m.BallMode!=BallState.Shot) m.Forecast(path,heights,SampleStep);
+            // Keep the shape through small touches across the centre line.
+            if(Math.Abs(m.Ball.Y)>3) ballSide[0]=ballSide[1]=Math.Sign(m.Ball.Y);
             for(int side=0;side<2;side++)
             {
                 int sign=side==0?1:-1;
@@ -95,8 +103,9 @@ namespace Footera
                     transition?TeamPhase.Counter:m.Ball.X*sign>30?TeamPhase.Finish:TeamPhase.Build;
                 if(team==side) Attack(m,side,carrier,changed);
                 else if(m.BallMode==BallState.Shot && side==m.LastTouch) FollowShot(m,side);
-                else Defend(m,side,carrier,changed);
+                else Defend(m,side,m.Owner,changed);
             }
+            if(m.Owner>=0 && !manualCarrier) Decide(m,m.Owner);
             for(int side=0;side<2;side++) SpreadTargets(m,side,team==side?carrier:-1);
             if(m.BallMode==BallState.Shot || (m.Owner>=0 && m.Attacking && m.ShotPowerPreview>0))
                 ClearShot(m);
@@ -153,9 +162,8 @@ namespace Footera
                     for(int ring=1;ring<=3;ring++)
                     for(int lane=0;lane<8;lane++)
                     {
-                        float angle=(float)(lane*Math.PI*.25);
                         float range=radius*ring/3;
-                        var offset=new Vector2((float)Math.Cos(angle)*.70f,(float)Math.Sin(angle))*range;
+                        var offset=spreadDirections[lane]*range;
                         var candidate=ClampField(origin+offset,.8f);
                         if(attacking) candidate.X=sign*Math.Min(onside,candidate.X*sign);
                         candidate=ClampField(candidate,.8f);
@@ -176,8 +184,9 @@ namespace Footera
             for(int j=p.Team*11;j<(p.Team+1)*11;j++)
             {
                 if(j==id || !spacingPlaced[j] || m.Players[j].SentOff) continue;
-                float distance=Vector2.Distance(candidate,Target[j]);
-                float overlap=Math.Max(0,minimum-distance);
+                float sq=Vector2.DistanceSquared(candidate,Target[j]);
+                if(sq>=minimum*minimum) continue;
+                float overlap=minimum-(float)Math.Sqrt(sq);
                 cost+=overlap*overlap*5f;
             }
             // Preserve formation ordering: avoid crossing a teammate's original channel just to spread.
@@ -200,6 +209,9 @@ namespace Footera
                 float utility=-distance+.18f*Vector2.Dot(p.Velocity,Unit(delta,p.Facing))
                     -p.Tackle.Recovery*3-p.Jump.Landing*3;
                 if(role==Roles[i] && Marked[i]==rival) utility+=clock<commitment[i]?2.6f:1.15f;
+                // Do not pull a committed player out of another lane for a small saving.
+                if(clock<commitment[i] && role!=Roles[i] && role!=Role.Press)
+                    utility-=Roles[i]==Role.Mark || Roles[i]==Role.Run?2.8f:1.25f;
                 if(role==Role.Mark && Roles[i]==Role.Screen && Marked[i]==rival) utility+=1.5f;
                 if(role==Role.Mark || role==Role.Cover) utility+=p.Slot<=4?1.6f:p.Slot>=9?-2:0;
                 if(role==Role.Run || role==Role.Overlap) utility+=p.Slot>=9?4:p.Slot<=4?-5:0;
@@ -224,10 +236,12 @@ namespace Footera
             float gap=delta.LengthSquared();
             var role=Roles[id];
             bool urgent=role==Role.Press || role==Role.Mark || role==Role.Recover || role==Role.Rebound;
-            sprint=(urgent && gap>12) || ((role==Role.Run || role==Role.Overlap) && gap>36) ||
-                (role==Role.Carry && gap>9 && id==m.Owner && p.Slot!=0 &&
-                    Space(m,p.Team,p.Position)>3.2f &&
-                    CarryClearance(m,p,Unit(delta,p.Facing),4)>2.5f);
+            if(role==Role.Carry && id==plan.Owner)
+            {
+                sprint=plan.Sprint;
+                return Unit(delta,p.Facing)*plan.Pace;
+            }
+            sprint=(urgent && gap>12) || ((role==Role.Run || role==Role.Overlap) && gap>36);
             // Players need to see a new delivery before changing course. Continue the previous stride.
             if(m.Owner<0 && m.IntendedReceiver>=0 && m.LastTouch!=p.Team &&
                 m.FlightTime<MatchTuning.Reaction+(p.Slot%3)*.014f)
@@ -235,11 +249,12 @@ namespace Footera
                 sprint=false;
                 return Limit(pursuitVelocity[id]/MatchTuning.Run,1);
             }
-            if(role==Role.Hold && gap<1) return Vector2.Zero;
+            if((role==Role.Hold && gap<1) ||
+                (!urgent && role!=Role.Run && role!=Role.Overlap && gap<.24f))
+                return Vector2.Zero;
             // A close return option checks its run so the passing angle survives the next touch.
             float pace=role==Role.Return && gap<225 && Phases[p.Team]!=TeamPhase.Counter?.56f:
-                role==Role.Shape || role==Role.Width?.75f:
-                role==Role.Carry && id==m.Owner && ProtectCarry(m,id)?.72f:1;
+                role==Role.Shape || role==Role.Width?.75f:1;
             var direction=Limit(delta*(urgent?1.4f:.67f),pace);
             // Local steering is secondary to tactical targets. Never repel a receiver or active challenger.
             if(SpacingPriority(role)>0 && gap>.16f && id!=m.Owner && id!=m.IntendedReceiver)
@@ -250,6 +265,7 @@ namespace Footera
                 {
                     if(j==id || m.Players[j].SentOff || m.Players[j].Fallen>0) continue;
                     var mate=m.Players[j];
+                    if(Vector2.DistanceSquared(p.Position,mate.Position)>25) continue;
                     var diff=ahead-(mate.Position+Limit(mate.Velocity*.18f,1.5f));
                     float distance=diff.Length();
                     if(distance>=2.0f || distance<.001f) continue;

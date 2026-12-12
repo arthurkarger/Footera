@@ -843,6 +843,7 @@ namespace Footera.Editor
             CheckCrowdedFormation();
             CheckHelper();
             CheckAttackingChoices();
+            CheckContextualPlay();
             CheckKeeperInitiative();
             CheckCorners();
             CheckAirContacts();

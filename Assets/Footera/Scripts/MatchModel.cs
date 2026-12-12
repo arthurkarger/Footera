@@ -52,7 +52,8 @@ namespace Footera
         public Vector2 ContactDirection, PreviousPosition;
         public KeeperAction KeeperState { get; internal set; }
         internal float KeeperDiveLeft, KeeperRecovery, KeeperRead, KeeperScan;
-        internal Vector2 KeeperTarget;
+        internal Vector2 KeeperTarget, ObservedVelocity, ObservedCurve;
+        internal int ReadCarrier=-1;
         internal bool KeeperCommitted;
         internal Vector2 KeeperDiveDirection;
         public int Attack => Team == 0 ? 1 : -1;
@@ -94,7 +95,7 @@ namespace Footera
         Vector2 celebrationTarget;
         readonly bool[] celebrationMates = new bool[22];
         readonly TeamBrain brain = new TeamBrain();
-        float delay, nextDecision, possessionTime, challengeLock, verticalSpeed, reclaimDelay;
+        float delay, possessionTime, challengeLock, verticalSpeed, reclaimDelay;
         int kicker, intendedReceiver = -1, pokedFrom = -1;
         float manualLeft, selectLock, autoSwitchDelay, receiveTime, passDuration, passElapsed;
         KickIntent intent;
@@ -236,8 +237,8 @@ namespace Footera
             manualLeft=aim.LengthSquared()>.002f || input.Pressure || input.Tackle || input.Switch ? .16f : manualLeft-dt;
             bool manualDefense=!Attacking && (manualLeft>0 || selectLock>0 || penaltyKeeper==0 || AerialChance);
             int manualId=Attacking || manualDefense ? Selected : -1;
-            brain.Plan(this, dt,manualDefense?Selected:-1);
-            if(Owner>=0 && Owner!=manualId) protecting=brain.ProtectCarry(this,Owner);
+            brain.Plan(this,dt,manualDefense?Selected:-1,Owner>=0 && Owner==manualId);
+            if(Owner>=0 && Owner!=manualId) protecting=brain.ProtectCarry(Owner);
             if (!Attacking && !HighBall && input.Tackle && Players[Selected].Slot!=0 && Players[Selected].Tackle.Recovery<=0)
             {
                 var defender=Players[Selected];
@@ -371,11 +372,7 @@ namespace Footera
                 UpdateCarry(marker,aim,dt);
                 if(CollectExposedBall()) return;
                 int carrier = Owner;
-                if (carrier!=manualId && possessionTime >= nextDecision && Height<.52f)
-                {
-                    nextDecision = possessionTime + .23f + (Players[carrier].Slot%3)*.025f;
-                    brain.PlayBall(this, carrier, possessionTime);
-                }
+                if(carrier!=manualId && Height<.52f) brain.PlayBall(this,carrier,possessionTime);
                 if(Owner>=0 && Height<.6f && challenger>=0 && challenger!=manualId)
                     ReadChallenge(challenger,dt);
             }
@@ -723,7 +720,7 @@ namespace Footera
                 p.Motion.Mark(keeperHands?MotionKind.Catch:p.Team!=LastTouch?MotionKind.Intercept:MotionKind.Receive,Ball,impactHeight);
                 if (keeperHands) p.KeeperRecovery=Math.Max(p.KeeperRecovery,.30f);
                 var exit=contact==Selected && aim.LengthSquared()>.025f?aim:Unit(p.Velocity,p.Facing);
-                Control(contact,exit);
+                Control(contact,exit,keeperHands);
                 Height=impactHeight;
                 if(impactHeight>.55f) receiveTime=Math.Max(receiveTime,(impactHeight-BallRadius)/6+.04f);
                 if(firstTime) ExecuteIntent(contact,true,impactHeight);
@@ -891,8 +888,14 @@ namespace Footera
             exemptPasser=id;
         }
 
-        void Control(int id,Vector2 exit)
+        bool collectedByHand;
+        internal bool KeeperDistributing => Owner>=0 && Players[Owner].Slot==0 &&
+            (collectedByHand || exemptPasser==Owner) && possessionTime<1.2f &&
+            Players[Owner].Velocity.LengthSquared()<2.25f && InKeeperArea(Players[Owner],Ball);
+
+        void Control(int id,Vector2 exit,bool caught=false)
         {
+            collectedByHand=caught;
             var p = Players[id];
             if (intent.Player != id) intent=default;
             ResetDelivery();
@@ -907,7 +910,6 @@ namespace Footera
                 selectLock=autoSwitchDelay=0;
             }
             possessionTime = verticalSpeed = 0;
-            nextDecision = p.Slot==0?.48f:.36f;
             Height = BallRadius;
             receiveIntent=exit;
             // Absorb glancing contacts more than a pass running straight into the feet.
