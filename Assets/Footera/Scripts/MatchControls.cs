@@ -128,6 +128,7 @@ namespace Footera
             if(!contactTracked) contactFinger=-1;
             cmd.Move=new V2(x,y);
             mobile.EndFrame(ref cmd);
+            cmd.TouchAssist=Application.isMobilePlatform && count>0;
             if(aiming && !Application.isMobilePlatform && Input.GetMouseButton(0))
             {
                 var mouse=Input.mousePosition;

@@ -7,7 +7,7 @@ namespace Footera
     public sealed partial class TeamBrain
     {
         public enum Role { Shape, Support, Run, Width, Hold, Press, Cover, Mark, Recover, Keeper, Carry,
-            Receive, Screen, Overlap, Return, Rebound, Manual }
+            Receive, Screen, Overlap, Return, Rebound, Manual, Block }
         public enum TeamPhase { Defend, Recover, Contest, Counter, Build, Finish }
         public readonly Vector2[] Target=new Vector2[22];
         public readonly Role[] Roles=new Role[22];
@@ -28,6 +28,7 @@ namespace Footera
             new Vector2(.7f,0),new Vector2(.495f,.7071f),Vector2.UnitY,new Vector2(-.495f,.7071f),
             new Vector2(-.7f,0),new Vector2(-.495f,-.7071f),-Vector2.UnitY,new Vector2(.495f,-.7071f)
         };
+        int duelist=-1;
         int previousTeam=-1, lastCarrier=-2, controlled=-1;
         BallState previousMode;
         float previousFlight;
@@ -63,6 +64,8 @@ namespace Footera
             if(m.Owner!=plan.Owner || manualCarrier) plan.Owner=-1;
             if(!changed && clock<nextPlan) return;
             nextPlan=clock+MatchTuning.TeamScan;
+            if(m.BallMode==BallState.Shot && m.FlightTime<MatchTuning.Reaction)
+                nextPlan=Math.Min(nextPlan,clock+MatchTuning.Reaction-m.FlightTime);
             controlled=manual;
             lastCarrier=carrier;
             previousMode=m.BallMode;
@@ -73,6 +76,7 @@ namespace Footera
                 returnPlayer=-1;
             }
 
+            duelist=-1;
             localCount[0]=localCount[1]=0;
             PressurePoint=ClampField(m.Ball+Limit(m.BallVelocity*.16f,2.6f),.4f);
             for(int i=0;i<22;i++)
@@ -235,15 +239,22 @@ namespace Footera
             var delta=Target[id]-p.Position;
             float gap=delta.LengthSquared();
             var role=Roles[id];
-            bool urgent=role==Role.Press || role==Role.Mark || role==Role.Recover || role==Role.Rebound;
+            bool urgent=role==Role.Press || role==Role.Mark || role==Role.Cover || role==Role.Block || role==Role.Recover || role==Role.Rebound;
             if(role==Role.Carry && id==plan.Owner)
             {
                 sprint=plan.Sprint;
                 return Unit(delta,p.Facing)*plan.Pace;
             }
+            if(id==duelist && m.Owner>=0 && m.Players[m.Owner].Team!=p.Team &&
+                Vector2.DistanceSquared(p.Position,m.Ball)<36)
+            {
+                sprint=Vector2.DistanceSquared(p.Position,m.Ball)>13 ||
+                    Vector2.Dot(m.Ball-p.Position,m.Players[m.Owner].Velocity)>1;
+                return m.Contain(p,Vector2.Zero,false);
+            }
             sprint=(urgent && gap>12) || ((role==Role.Run || role==Role.Overlap) && gap>36);
             // Players need to see a new delivery before changing course. Continue the previous stride.
-            if(m.Owner<0 && m.IntendedReceiver>=0 && m.LastTouch!=p.Team &&
+            if(m.Owner<0 && (m.IntendedReceiver>=0 || m.BallMode==BallState.Shot) && m.LastTouch!=p.Team &&
                 m.FlightTime<MatchTuning.Reaction+(p.Slot%3)*.014f)
             {
                 sprint=false;

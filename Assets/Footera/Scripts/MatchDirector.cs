@@ -110,7 +110,7 @@ namespace Footera
                     }
                     Capture();
                 }
-                pending=new Commands {Contact=input.Contact,Move=input.Move,Sprint=input.Sprint,Protect=input.Protect,Pressure=input.Pressure};
+                pending=new Commands {Contact=input.Contact,Move=input.Move,Sprint=input.Sprint,Protect=input.Protect,Pressure=input.Pressure,TouchAssist=input.TouchAssist};
                 accumulated-=Tick;
             }
             art.UpdateNets(match,Time.deltaTime);

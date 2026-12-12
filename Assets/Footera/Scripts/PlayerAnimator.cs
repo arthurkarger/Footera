@@ -25,7 +25,7 @@ namespace Footera
         int activeFoot, meetingFoot;
         float meetingWeight;
         Vector3 meetingBall;
-        bool initialized;
+        bool initialized,bootInMotion;
 
         public PlayerAnimator(string name,Transform parent,Mesh mesh,Material material,RuntimeAnimatorController controller,int id)
         {
@@ -138,8 +138,16 @@ namespace Footera
                     supportAtImpact=Ground(bones[activeFoot==0?8:5].position);
                 }
             }
-            if(p.Tackle.Active && (action==MotionKind.Tackle || action==MotionKind.Slide))
-                contact=position+World(p.Tackle.Direction)*p.Tackle.Extension+Vector3.up*MatchModel.BallRadius;
+            bootInMotion=false;
+            if(action==MotionKind.Tackle || action==MotionKind.Slide)
+            {
+                if(p.Tackle.PlayedBall) contact=World(motion.Point,motion.Height);
+                else if(p.Tackle.Active)
+                {
+                    bootInMotion=true;
+                    contact=position+World(p.Tackle.Boot)+Vector3.up*MatchModel.BallRadius;
+                }
+            }
             bool close=id==match.Selected || (ball-position).sqrMagnitude<115 || age<duration;
             float distance=(camera-position).sqrMagnitude;
             float interval=close?0:distance>3000?1f/15:1f/30;
@@ -212,6 +220,8 @@ namespace Footera
                     hips.localRotation*=Quaternion.Euler(13*extension,0,-flank*(action==MotionKind.Catch?8:67)*extension);
                     if(action==MotionKind.Catch) chest.localRotation*=Quaternion.Euler(32*fade*Mathf.Clamp01(1.2f-contact.y),0,0);
                 }
+                if(action==MotionKind.Block || action==MotionKind.Tackle)
+                    chest.localRotation*=Quaternion.Euler(12*fade,-flank*17*fade,-flank*10*fade);
                 if(action==MotionKind.Slide || action==MotionKind.Bump)
                     hips.localRotation*=Quaternion.Euler((action==MotionKind.Slide?-53:-16)*fade,0,flank*16*fade);
             }
@@ -346,7 +356,14 @@ namespace Footera
                     }
                     else if(action==MotionKind.Receive || action==MotionKind.Intercept)
                         impact+=Vector3.ClampMagnitude(ballContact-toward*.32f-impact,.50f)*(follow*.70f)-toward*.12f*follow;
-                    target=Vector3.Lerp(target,impact,fade);
+                    bool tackle=action==MotionKind.Tackle || action==MotionKind.Slide;
+                    if(tackle)
+                    {
+                        // The simulation supplies the boot centre during extension, then the ball at impact.
+                        impact=contact-toward*(bootInMotion?.15f:.33f);
+                        impact.y=.11f;
+                    }
+                    target=Vector3.Lerp(target,impact,tackle?1-Mathf.SmoothStep(0,1,(t-.6f)/.4f):fade);
                 }
             }
             Solve(bones[hip],bones[hip+1],bones[hip+2],target,Root.forward+Root.right*(f==0?-.13f:.13f));

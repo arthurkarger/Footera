@@ -8,6 +8,12 @@ namespace Footera
     {
         public float Phase, Shield;
         public int TouchFoot;
+        internal float Exposure, Imbalance;
+
+        internal void Lean(float impact)
+        {
+            Imbalance=Math.Max(Imbalance,Bound(impact,0,1));
+        }
         float touchSide,rollResistance,touchAge,lastSpeed;
         bool firstTouch,pushing;
 
@@ -58,7 +64,8 @@ namespace Footera
             float exposedSide=Vector2.Dot(bearing,right);
             float pressure=Bound((2.1f-range)/1.25f,0,1)*
                 Bound((.95f-Vector2.Dot(bearing,p.Facing))/.65f,0,1)*(1-pace*pace);
-            float shield=protect?1:pressure;
+            Imbalance=Math.Max(0,Imbalance-dt*3.5f);
+            float shield=(protect?1:pressure)*(1-Imbalance*.55f);
             Shield+=Bound(shield-Shield,-dt*6,dt*7);
 
             // The simulation and the leg rig use the same distance-based stride.
@@ -92,6 +99,14 @@ namespace Footera
             touchSide+=Bound(desiredSide-touchSide,-dt*2,dt*2);
             float toe=.38f+.19f*pace-.08f*Shield;
             var pocket=p.Facing*toe+right*touchSide;
+            if(Shield>0 && range<2)
+            {
+                // Roll the ball towards the free hip. A frontal press must still be
+                // beaten by turning, the ball cannot pass through the carrier.
+                float towards=Vector2.Dot(pocket,bearing);
+                if(towards>0)
+                    pocket-=bearing*(towards*Shield*Bound((2-range)*.8f,0,1)*.78f);
+            }
             var error=pocket-offset;
             if(strike)
             {
@@ -108,10 +123,18 @@ namespace Footera
             else
             {
                 var target=p.Velocity+Limit(error*10,5.2f);
-                m.BallVelocity+=Limit(target-m.BallVelocity,dt*(braking || turn?94:55));
+                // The next touch needs a supporting leg. Do not pull a long touch
+                // instantly back to the new facing when turning under contact.
+                float balance=1-Imbalance*.56f;
+                if(turn && offset.LengthSquared()>.48f) balance*=.74f;
+                m.BallVelocity+=Limit(target-m.BallVelocity,dt*(braking || turn?94:55)*balance);
             }
             firstTouch=false;
             m.Ball=ClampField(m.Ball+m.BallVelocity*dt,BallRadius);
+            var separation=m.Ball-p.Position;
+            float longTouch=Bound((separation.Length()-.46f)/.55f,0,1);
+            float cut=turn?Bound((m.BallVelocity-p.Velocity).Length()/6,0,1):0;
+            Exposure=Bound(longTouch+pace*pace*.31f+cut*.52f+Imbalance*.48f,0,1);
         }
     }
 }

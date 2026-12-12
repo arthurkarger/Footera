@@ -42,6 +42,34 @@ namespace Footera
             return winner;
         }
 
+        // Only leave the line to block a shot we have seen and can actually reach.
+        void BlockLane(MatchModel m,int team)
+        {
+            if(m.FlightTime<MatchTuning.Reaction) return;
+            float speed=m.BallVelocity.Length();
+            if(speed<4) return;
+            var axis=m.BallVelocity/speed;
+            int best=-1;
+            float earliest=.48f;
+            var point=m.Ball;
+            for(int i=team*11+1;i<team*11+11;i++)
+            {
+                if(reserved[i]) continue;
+                var p=m.Players[i];
+                var offset=p.Position-m.Ball;
+                float seconds=Vector2.Dot(offset,axis)/speed;
+                if(seconds<0 || seconds>=earliest || Vector2.Dot(p.Facing,-axis)<.1f) continue;
+                var meet=m.Ball+m.BallVelocity*seconds;
+                var predicted=p.Position+p.Velocity*seconds;
+                float adjust=.72f+Math.Min(4*seconds,.5f*MatchTuning.Acceleration*seconds*seconds);
+                if(Vector2.DistanceSquared(meet,predicted)>adjust*adjust) continue;
+                earliest=seconds;
+                point=meet;
+                best=i;
+            }
+            if(best>=0) Assign(best,Role.Block,point);
+        }
+
         // Close from inside the ball. Prefer a teammate who can arrive balanced
         // without abandoning a dangerous run directly behind the defence.
         int ClosingDefender(MatchModel m,int team,Vector2 engage,Vector2 toward)
@@ -52,14 +80,22 @@ namespace Footera
             {
                 if(reserved[i]) continue;
                 var p=m.Players[i];
-                var gap=engage-p.Position;
+                // Estimate the first point this player can reach on the carrier's
+                // observed route. Penalise trailing runs and hard changes of direction.
+                var runner=m.Players[m.Owner];
+                float horizon=Bound(Vector2.Distance(p.Position,m.Ball)/14,.10f,.52f);
+                var future=m.Ball+Limit(runner.Velocity*horizon,4);
+                var gap=future+toward*.6f-p.Position;
                 float distance=gap.Length();
                 float approach=Vector2.Dot(p.Velocity,Unit(gap,p.Facing));
+                float trailing=Vector2.Dot(m.Ball-p.Position,toward);
                 float cost=distance-.17f*approach+p.Tackle.Recovery*5+p.Jump.Landing*3;
-                if(distance>2.4f && Vector2.Dot(gap,toward)>1) cost+=1.9f;
+                if(trailing>.45f && distance>2) cost+=Math.Min(4,trailing+1);
+                if(Vector2.Dot(p.Facing,Unit(gap,p.Facing))<-.2f) cost+=.8f;
                 if(Marked[i]>=0 && distance>3 && Roles[i]==Role.Mark &&
                     Vector2.Dot(m.Players[Marked[i]].Position-engage,toward)>2) cost+=3;
-                if(i==Presser[team]) cost-=clock<commitment[i]?2.7f:1.35f;
+                if(i==Presser[team] && trailing<.55f) cost-=clock<commitment[i]?2.7f:1.35f;
+                if(Roles[i]==Role.Cover && distance<3.2f) cost-=1.1f;
                 if(cost<least){least=cost;pick=i;}
             }
             return pick;
@@ -97,6 +133,7 @@ namespace Footera
                 }
                 else
                 {
+                    BlockLane(m,team);
                     // Attack the possible second ball from the side, leaving the keeper's lane clear.
                     float side=m.BallVelocity.Y>=0?1:-1;
                     engage=goal+new Vector2(5*sign,side*3.8f);
@@ -120,29 +157,19 @@ namespace Footera
                     var lane=Unit(m.Players[outlet].Position-m.Ball,toward);
                     engage=m.Ball+Unit(toward+lane,toward)*6;
                 }
-                else if(help) engage+=toward*1.6f+new Vector2(0,m.Players[controlled].Position.Y>m.Ball.Y?-1.5f:1.5f);
-                else if(distance>3)
+                else if(help)
                 {
-                    float delay=Bound(distance/MatchTuning.Sprint,.18f,.5f);
-                    var ahead=m.Ball+Limit(runner.Velocity*delay,3.6f);
-                    bool beaten=Vector2.Dot(defender.Position-m.Ball,toward)<-.6f;
-                    engage=ahead+toward*(beaten?2.1f:exposed?1.45f:.76f);
+                    var side=new Vector2(-toward.Y,toward.X);
+                    float flank=Vector2.Dot(m.Players[controlled].Position-m.Ball,side)>0?-1:1;
+                    engage+=toward*2.25f+side*flank*2.4f;
                 }
                 else
                 {
-                    // Contain a carrier moving sideways instead of lunging into the previous touch.
-                    var approach=Unit(m.Ball-defender.Position,defender.Facing);
-                    float closing=Vector2.Dot(defender.Velocity-runner.Velocity,approach);
-                    bool shield=runner.Dribble.Shield>.35f;
-                    engage=m.Ball+Limit(runner.Velocity*.11f,.8f)+toward*(shield || closing>4?.90f:.48f);
-                    var chase=runner.Position-defender.Position;
-                    if(Vector2.Dot(runner.Facing,Unit(chase,approach))>.65f &&
-                        Vector2.Dot(runner.Velocity,toward)>1.5f)
-                    {
-                        var shoulder=new Vector2(-runner.Facing.Y,runner.Facing.X);
-                        float flank=Vector2.Dot(shoulder,chase)>0?-1:1;
-                        engage=runner.Position+Limit(runner.Velocity*.32f,2.4f)+shoulder*flank*1.15f;
-                    }
+                    duelist=press;
+                    float delay=Bound(distance/MatchTuning.Sprint,.12f,.5f);
+                    var ahead=m.Ball+Limit(runner.Velocity*delay,3.6f);
+                    bool beaten=Vector2.Dot(defender.Position-m.Ball,toward)<-.6f;
+                    engage=ahead+toward*(beaten?2.1f:exposed?1.45f:.76f);
                 }
             }
             if(press<0) { Presser[team]=-1;return; }
@@ -151,6 +178,12 @@ namespace Footera
 
             // Cover the duel from the goal side, not the trail of a ball already travelling past us.
             var front=m.Owner<0 && !shot?engage:PressurePoint;
+            if(carrier>=0)
+            {
+                var runner=m.Players[carrier];
+                float rush=Bound(Vector2.Dot(runner.Velocity,toward)/8,0,1);
+                front=Vector2.Lerp(front,m.Ball+Limit(runner.Velocity*.44f,3.45f),rush);
+            }
             var centre=Vector2.Lerp(front,goal,Bound(5.6f/Math.Max(1,Vector2.Distance(front,goal)),.13f,.56f));
             centre.Y=Bound(centre.Y*.78f,-14,14);
             if(box) centre=Vector2.Lerp(centre,goal+new Vector2(6*sign,0),.38f);
@@ -192,7 +225,8 @@ namespace Footera
                 if(rival<0) break;
                 danger[rival]=float.NegativeInfinity;
                 var q=m.Players[rival];
-                var projected=q.Position+Limit(q.Velocity*.25f,1.8f);
+                float sprint=Bound(Vector2.Dot(q.Velocity,Unit(goal-q.Position,toward))/8,0,1);
+                var projected=q.Position+Limit(q.Velocity*(.24f+.2f*sprint),3.25f);
                 var inside=Unit(goal-projected,new Vector2(-sign,0));
                 var spot=projected+inside*(box?1.1f:1.65f);
                 // Deny a direct pass to a stationary outlet while staying goal-side.
@@ -207,6 +241,15 @@ namespace Footera
                     spot+=inside*Bound(Vector2.Dot(q.Velocity,inside)*.20f,0,1.6f);
                 if(Vector2.DistanceSquared(spot,centre)<5 || Vector2.DistanceSquared(spot,engage)<5)
                     spot=projected+inside*1.25f+new Vector2(-inside.Y,inside.X)*(projected.Y*sign>0?-1.6f:1.6f);
+                // Two runs into one channel need staggered defenders, not two
+                // markers chasing the same patch of grass.
+                for(int j=team*11+1;j<team*11+11;j++)
+                {
+                    if(!reserved[j] || m.Players[j].SentOff || Roles[j]!=Role.Mark) continue;
+                    var space=spot-Target[j];
+                    if(space.LengthSquared()<6.25f)
+                        spot=Target[j]+Unit(space,new Vector2(-inside.Y,inside.X))*2.5f;
+                }
                 Assign(marker,track?Role.Mark:Role.Screen,spot,rival);
             }
 

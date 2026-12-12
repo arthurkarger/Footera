@@ -855,6 +855,10 @@ namespace Footera.Editor
             CheckShield();
             CheckDuel(false);
             CheckDuel(true);
+            CheckManualChallenge();
+            CheckRecoveryRuns();
+            CheckLaneBlock();
+            CheckShoulderAndPass();
             CheckCollectiveAI();
             CheckMobileGestures();
             CheckTeamShape();
