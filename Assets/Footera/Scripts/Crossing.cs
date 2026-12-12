@@ -33,9 +33,17 @@ namespace Footera
 
         // Set-piece positions are relative to the attacking goal line and the flag.
         static readonly Vector2[] CornerShape = {
-            new Vector2(100,0), new Vector2(49,-12), new Vector2(44,8), new Vector2(21,-9),
-            new Vector2(18,12), new Vector2(12,8), new Vector2(14,-6), new Vector2(18,0),
-            new Vector2(8,28), new Vector2(10,5), new Vector2(9,-4)
+            new Vector2(100,0), new Vector2(49,-12), new Vector2(44,8), new Vector2(25,-11),
+            new Vector2(21,14), new Vector2(12,8), new Vector2(13.5f,.5f), new Vector2(20,-5),
+            new Vector2(8,28), new Vector2(8,6.6f), new Vector2(9,-7.2f)
+        };
+
+        // Hybrid corner defence. Only the two post runs and the penalty spot
+        // have individual markers. Keep a central guard, two exits and an edge screen.
+        static readonly Vector2[] CornerDefence = {
+            new Vector2(1.7f,1), new Vector2(28,-14), new Vector2(32,6), new Vector2(14,-12),
+            new Vector2(13,13), new Vector2(6.5f,0), new Vector2(12,.2f), new Vector2(18,-5),
+            new Vector2(10.5f,25), new Vector2(6.6f,6.1f), new Vector2(7.6f,-6.7f)
         };
 
         // Who occupies each role in the two mirrored corner shapes, including replacements.
@@ -57,12 +65,8 @@ namespace Footera
                 var layout=CornerShape[slot];
                 var point=new Vector2(sign*(HalfLength-layout.X),side*layout.Y);
                 stations[i]=point;
-                var mark=point+new Vector2(1.35f*sign,-.65f*side);
-                if(slot==0) mark=new Vector2(sign*(HalfLength-1.7f),side);
-                if(slot==1 || slot==2) mark=new Vector2(sign*(slot==1?32:25),side*(slot==1?-14:5));
-                if(slot==8) mark=new Vector2(sign*42,side*26);
-                if(slot==5) mark=new Vector2(sign*47,side*2);
-                stations[opponents+slot]=mark;
+                var guard=CornerDefence[slot];
+                stations[opponents+slot]=new Vector2(sign*(HalfLength-guard.X),side*guard.Y);
             }
             // A pairwise exchange removes long crossing runs. Keep the original pairing
             // between each attacking station and its marker, even after an exchange.
@@ -109,11 +113,16 @@ namespace Footera
                 if(Players[i].SentOff || i==id || i==shortOption) continue;
                 var runner=Players[i];
                 var marker=Players[cornerRoles[(1-taker.Team)*11+slot]];
-                float wave=(float)Math.Sin(Math.Max(0,cornerTime-.08f*(slot%4))*1.8f);
                 var start=stations[i];
-                var goal=start+new Vector2(sign*wave*1.8f,-wave*Math.Sign(start.Y));
+                bool post=slot==9 || slot==10;
+                float delay=slot==9?0:slot==10?.23f:.42f;
+                float wave=(float)Math.Sin(Math.Max(0,cornerTime-delay)*1.8f);
+                var goal=start;
+                if(post) goal+=new Vector2(sign*wave*1.6f,-wave*Math.Sign(start.Y)*.72f);
+                else if(slot==6) goal+=new Vector2(-sign*wave,side*wave*1.7f);
                 Approach(runner,goal,dt);
-                var mark=runner.Position+new Vector2(sign*1.05f,-side*.6f);
+                var mark=stations[cornerRoles[(1-taker.Team)*11+slot]];
+                if(post || slot==6) mark+=Limit((runner.Position-start)*.74f,1.4f);
                 if(!marker.SentOff && (!cpu || marker!=Players[Selected] || input.Move.LengthSquared()<=.02f))
                     Approach(marker,mark,dt);
             }

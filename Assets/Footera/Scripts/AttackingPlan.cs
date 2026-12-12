@@ -18,7 +18,6 @@ namespace Footera
             float side=Math.Abs(origin.Y)>3?Math.Sign(origin.Y):ballSide[team];
             float limit=m.OnsideDepth(carrier)-.65f;
             bool counter=Phases[team]==TeamPhase.Counter;
-            bool wide=m.OnWing || m.Crossing;
             if(m.Owner<0)
             {
                 Assign(id,Role.Receive,origin);
@@ -30,11 +29,15 @@ namespace Footera
             }
             else Assign(id,Role.Carry,carrier.Position);
 
-            // Fill the near post, far post and cutback lanes before allocating general support.
+            if(inThird[team])
+            {
+                FinalThird(m,team,origin,limit);
+                return;
+            }
             bool combination=returnPlayer>=0 && clock<returnUntil && !reserved[returnPlayer] &&
                 m.Players[returnPlayer].Team==team && m.Players[returnPlayer].Slot>4 &&
                 Vector2.DistanceSquared(m.Players[returnPlayer].Position,origin)<400;
-            if(combination && !wide)
+            if(combination && !m.OnWing)
             {
                 var passer=m.Players[returnPlayer];
                 float flank=passer.Position.Y>origin.Y?1:-1;
@@ -52,38 +55,25 @@ namespace Footera
                 float depth=origin.X*sign+(counter?13:6);
                 Assign(outside,Role.Width,new Vector2(sign*Math.Min(limit,depth),-side*(counter?20:23)));
             }
-            if(wide)
+            // Between midfield and the box, split the defensive line with one
+            // runner rather than dispatching both forwards to the same offside line.
+            var gap=origin+new Vector2(sign*(counter?19:14),-side*6);
+            int run=BestFit(m,team,gap,Role.Run);
+            if(run>=0)
             {
-                if(m.Crossing && m.LastPasser>=0) side=Math.Sign(m.Players[m.LastPasser].Position.Y);
-                for(int slot=9;slot<=10;slot++)
-                {
-                    int i=team*11+slot;
-                    if(!reserved[i] && i!=m.LastPasser)
-                        Assign(i,Role.Run,new Vector2(sign*Math.Min(limit,slot==9?45:43),side*(slot==9?3.4f:-4.5f)));
-                }
-                int edge=BestFit(m,team,new Vector2(36*sign,0),Role.Support);
-                if(edge>=0) Assign(edge,Role.Support,new Vector2(sign*Math.Min(36,limit),-6*side));
+                var p=m.Players[run];
+                gap.X=sign*Math.Max(gap.X*sign,p.Position.X*sign+5);
+                gap.Y=Bound(gap.Y,-12,12);
+                if(carrier.Velocity.X*sign>1.8f || counter) gap=ChannelRun(m,p,carrier,gap);
+                gap.X=sign*Math.Min(limit,gap.X*sign);
+                Assign(run,Role.Run,gap);
             }
-            else
+            if(Math.Abs(origin.Y)>11 && origin.X*sign<34)
             {
-                var gap=origin+new Vector2(sign*(counter?19:14),-side*6);
-                int run=BestFit(m,team,gap,Role.Run);
-                if(run>=0)
-                {
-                    var p=m.Players[run];
-                    gap.X=sign*Math.Max(gap.X*sign,p.Position.X*sign+5);
-                    gap.Y=Bound(gap.Y,-12,12);
-                    if(carrier.Velocity.X*sign>1.8f || counter) gap=ChannelRun(m,p,carrier,gap);
-                    gap.X=sign*Math.Min(limit,gap.X*sign);
-                    Assign(run,Role.Run,gap);
-                }
-                if(Math.Abs(origin.Y)>11 && origin.X*sign<34)
-                {
-                    var flank=new Vector2(sign*Math.Min(limit,origin.X*sign+11),side*Bound(Math.Abs(origin.Y)+6,20,30));
-                    int overlap=BestFit(m,team,flank,Role.Overlap);
-                    if(overlap>=0 && Vector2.DistanceSquared(m.Players[overlap].Position,flank)<625)
-                        Assign(overlap,Role.Overlap,flank);
-                }
+                var flank=new Vector2(sign*Math.Min(limit,origin.X*sign+11),side*Bound(Math.Abs(origin.Y)+6,20,30));
+                int overlap=BestFit(m,team,flank,Role.Overlap);
+                if(overlap>=0 && Vector2.DistanceSquared(m.Players[overlap].Position,flank)<625)
+                    Assign(overlap,Role.Overlap,flank);
             }
             SupportLane(m,team,origin,sign,side,limit,false);
             SupportLane(m,team,origin,sign,-side,limit,true);
@@ -137,18 +127,23 @@ namespace Footera
         {
             Presser[team]=-1;
             int sign=team==0?1:-1;
-            float side=m.BallVelocity.Y>=0?1:-1;
+            int side=Math.Abs(m.BallVelocity.Y)>.5f?Math.Sign(m.BallVelocity.Y):ballSide[team];
             var rebound=new Vector2((HalfLength-6)*sign,side*4);
             int first=BestFit(m,team,rebound,Role.Rebound);
             if(first>=0) Assign(first,Role.Rebound,rebound);
-            for(int i=team*11+1;i<(team+1)*11;i++)
+            FinalThird(m,team,rebound,46);
+        }
+
+        void SecondBall(MatchModel m,int team)
+        {
+            int first=Race(m,team,out var engage);
+            Presser[team]=first;
+            if(first>=0)
             {
-                if(reserved[i]) continue;
-                var p=m.Players[i];
-                if(p.Slot>=9 && i!=m.LastPasser)
-                    Assign(i,Role.Run,new Vector2(sign*43,-side*5));
-                else Assign(i,Role.Hold,p.Position+Limit(p.Velocity*.22f,1.6f));
+                var second=ManualContest(m,team,engage)?engage+new Vector2(team==0?-4:4,-ballSide[team]*3):engage;
+                Assign(first,Role.Press,second);
             }
+            FinalThird(m,team,engage,46);
         }
 
         void ClearShot(MatchModel m)

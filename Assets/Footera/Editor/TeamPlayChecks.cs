@@ -330,6 +330,7 @@ namespace Footera.Editor
         public static void RunFullMatches()
         {
             int challenges=0, interceptions=0, shots=0;
+            int boxSamples=0, crowded=0;
             for(int seed=0;seed<6;seed++)
             {
                 var m=new MatchModel();
@@ -347,6 +348,13 @@ namespace Footera.Editor
                         Lob=!m.CornerReady && (m.OnWing && m.Attacking || rng.Next(195)==0)
                     };
                     m.Step(Tick,command);
+                    if(ticks%6==0 && m.State==Phase.Playing && !m.TakingKick &&
+                        m.Stage==BoundaryStage.None && m.WallMask==0 && Math.Abs(m.Ball.X)>36 &&
+                        Math.Abs(m.Ball.Y)<20.16f)
+                    {
+                        boxSamples++;
+                        if(CrowdedBox(m,Math.Sign(m.Ball.X))) crowded++;
+                    }
                     waiting=m.TakingKick?waiting+1:0;
                     Require(waiting<900,"restart stalled");
                     Require(Finite(m.Ball.X+m.Ball.Y+m.Height) && m.Height>=.21f,"invalid ball position");
@@ -367,6 +375,8 @@ namespace Footera.Editor
                 Require(m.State==Phase.Finished,"match did not finish");
             }
             Require(challenges>0 && interceptions>0 && shots>0,"missing defensive or attacking activity");
+            Debug.Log($"A player with two teammates within four metres in {crowded}/{boxSamples} box samples.");
+            Require(boxSamples>0 && crowded*5<boxSamples,"persistent congestion in the penalty area");
             Debug.Log($"Six matches completed. Teammate challenges {challenges}, team interceptions {interceptions}, opposition shots {shots}.");
         }
 

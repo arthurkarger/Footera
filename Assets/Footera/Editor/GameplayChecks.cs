@@ -863,6 +863,7 @@ namespace Footera.Editor
             CheckMobileGestures();
             CheckTeamShape();
             CheckCrowdedFormation();
+            CheckCollectivePlan();
             CheckHelper();
             CheckAttackingChoices();
             CheckContextualPlay();

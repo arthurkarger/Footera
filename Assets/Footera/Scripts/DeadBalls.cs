@@ -143,8 +143,6 @@ namespace Footera
                         station=ClampField(KickSpot-axis*10,1);
                     stations[i]=station;
                 }
-                if(p.Team==restartTeam && p.Slot>=9 && distance<38)
-                    stations[i]=new Vector2(RestartSign*41,p.Slot==9?7:-7);
                 AvoidWall(i);
             }
             // Keep a short outlet, including for an indirect kick.
@@ -152,6 +150,7 @@ namespace Footera
             float inward=KickSpot.Y*RestartSign>0?1:-1;
             stations[outlet]=ClampField(KickSpot+right*inward*6+axis*1.6f,.7f);
             AvoidWall(outlet);
+            if(distance<38) FreeKickLanes(keeper,outlet);
             // Resolve overlaps before the walk into position, keeping the wall fixed.
             for(int i=0;i<22;i++)
             {
@@ -169,6 +168,86 @@ namespace Footera
                 AvoidWall(i);
             }
         }
+
+        // Build around the legal wall, taker, keeper and short pass first.
+        // The two lines use separate channels even when the foul happened in a crowd.
+        void FreeKickLanes(int keeper,int outlet)
+        {
+            int fixedMask=WallMask | (1<<keeper) | (1<<taker) | (1<<outlet) | (1<<(11*restartTeam));
+            int side=KickSpot.Y>=0?1:-1;
+            int assigned=fixedMask;
+            for(int group=0;group<2;group++)
+            {
+                bool defend=group==0;
+                int start=defend?keeper:restartTeam*11;
+                int used=assigned;
+                for(int n=0;n<10;n++)
+                {
+                    // Alternate the two post channels, central target, edge,
+                    // flanks and rest defence. Skip lanes already held by the wall.
+                    var zone=FreeKickZones[n];
+                    float x=zone.X+(defend?(n<3?1.65f:2.5f):0);
+                    var point=new Vector2(x*RestartSign,zone.Y*side);
+                    if(!OpenRestartLane(start,point,used)) continue;
+                    int player=-1;
+                    float best=float.MaxValue;
+                    for(int i=start+1;i<start+11;i++)
+                    {
+                        var p=Players[i];
+                        if((used&(1<<i))!=0 || p.SentOff) continue;
+                        float travel=Vector2.Distance(p.Position,point);
+                        if(travel>24 && (n>2 || p.Slot<9 || defend)) continue;
+                        float cost=travel+(n<3 && (defend?p.Slot>4:p.Slot<=4)?8:0);
+                        if(cost<best){best=cost;player=i;}
+                    }
+                    if(player<0) continue;
+                    stations[player]=point;
+                    used|=1<<player;
+                }
+                // If a wall or the short option consumed a lane, leftover players
+                // may still be standing in the middle of someone else's assignment.
+                for(int i=start+1;i<start+11;i++)
+                {
+                    if((used&(1<<i))!=0 || Players[i].SentOff) continue;
+                    var origin=stations[i];
+                    if(origin.X*RestartSign>28 && !OpenRestartLane(i,origin,used))
+                    {
+                        float best=float.MaxValue;
+                        for(int n=0;n<FreeKickZones.Length;n++)
+                        {
+                            var zone=FreeKickZones[n];
+                            var candidate=new Vector2(zone.X*RestartSign,-zone.Y*side);
+                            float cost=Vector2.DistanceSquared(origin,candidate);
+                            if(cost>=best || cost>24*24 || !OpenRestartLane(i,candidate,used)) continue;
+                            best=cost;
+                            stations[i]=candidate;
+                        }
+                    }
+                    used|=1<<i;
+                }
+                assigned=used;
+            }
+        }
+
+        bool OpenRestartLane(int id,Vector2 point,int assigned)
+        {
+            if(Players[id].Team!=restartTeam && Vector2.DistanceSquared(point,KickSpot)<9.4f*9.4f)
+                return false;
+            for(int j=0;j<22;j++)
+            {
+                if((assigned&(1<<j))==0 || Players[j].SentOff) continue;
+                float space=Players[j].Team==Players[id].Team?20:1.96f;
+                if(Vector2.DistanceSquared(point,stations[j])<space) return false;
+            }
+            return true;
+        }
+
+        static readonly Vector2[] FreeKickZones={
+            new Vector2(42,6.4f),new Vector2(41,-6.8f),new Vector2(38,0),
+            new Vector2(32,-5),new Vector2(34,15),new Vector2(31,-17),
+            new Vector2(26,9),new Vector2(22,-8),new Vector2(14,4),new Vector2(12,-13),
+            new Vector2(33,22),new Vector2(33,-22),new Vector2(25,0),new Vector2(29,15)
+        };
 
         void AvoidWall(int id)
         {

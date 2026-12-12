@@ -107,7 +107,7 @@ namespace Footera
             var goal=new Vector2(-HalfLength*sign,0);
             var toward=Unit(goal-m.Ball,new Vector2(-sign,0));
             float depth=HalfLength+m.Ball.X*sign;
-            bool box=depth<22;
+            bool box=protectingBox[team];
             bool exposed=localCount[team]<localCount[1-team];
             bool shot=m.BallMode==BallState.Shot;
             Vector2 engage;
@@ -119,10 +119,16 @@ namespace Footera
                     if(m.Crossing && m.HighBall && m.FlightTime>=MatchTuning.Reaction)
                     {
                         // Follow the observed descent, not the passer's selected teammate.
-                        engage=m.Ball+Limit(m.DropPoint-m.Ball,16);
+                        engage=ClampField(m.DropPoint,.65f);
                         press=BestFit(m,team,engage,Role.Press);
                     }
                     else press=Race(m,team,out engage);
+                    if(ManualContest(m,team,engage))
+                    {
+                        // The human owns the intercept. Keep the nearest AI
+                        // available to cut off the inside pass if it is missed.
+                        engage+=toward*2.2f+new Vector2(-toward.Y,toward.X)*ballSide[team]*sign*3.4f;
+                    }
                     var keeper=m.Players[team*11];
                     if(press>=0 && (keeper.KeeperState==KeeperAction.Sweep || keeper.KeeperState==KeeperAction.Claim) &&
                         Vector2.DistanceSquared(engage,keeper.KeeperTarget)<5)
@@ -148,8 +154,7 @@ namespace Footera
                 if(press<0) { Presser[team]=-1;return; }
                 var defender=m.Players[press];
                 float distance=Vector2.Distance(defender.Position,m.Ball);
-                bool help=controlled>=0 && m.Players[controlled].Team==team &&
-                    Vector2.DistanceSquared(m.Players[controlled].Position,m.Ball)<5;
+                bool help=ManualContest(m,team,m.Ball);
                 // Screen a short outlet instead of running into the keeper after a catch.
                 if(m.KeeperDistributing)
                 {
@@ -177,7 +182,7 @@ namespace Footera
             Assign(press,shot?Role.Rebound:Role.Press,engage);
 
             // Cover the duel from the goal side, not the trail of a ball already travelling past us.
-            var front=m.Owner<0 && !shot?engage:PressurePoint;
+            var front=m.Owner<0?engage:PressurePoint;
             if(carrier>=0)
             {
                 var runner=m.Players[carrier];
@@ -186,7 +191,17 @@ namespace Footera
             }
             var centre=Vector2.Lerp(front,goal,Bound(5.6f/Math.Max(1,Vector2.Distance(front,goal)),.13f,.56f));
             centre.Y=Bound(centre.Y*.78f,-14,14);
-            if(box) centre=Vector2.Lerp(centre,goal+new Vector2(6*sign,0),.38f);
+            if(box)
+            {
+                centre=Vector2.Lerp(centre,goal+new Vector2(6*sign,0),.38f);
+                // The aerial challenger owns the landing point. Protect the
+                // opposite shoulder instead of following the same descent.
+                if(m.Crossing && m.HighBall)
+                {
+                    float flank=Math.Abs(engage.Y)>2?Math.Sign(engage.Y):ballSide[team];
+                    centre=goal+new Vector2(6.5f*sign,Bound(engage.Y-flank*6,-6,6));
+                }
+            }
             if(carrier>=0)
             {
                 // Slide behind the side the presser cannot cover, retaining a central outlet.
@@ -215,8 +230,10 @@ namespace Footera
                 danger[i]=33-toGoal*.72f-toBall*.28f+run*.78f-Math.Abs(ahead.Y)*.14f+
                     unguarded+(toGoal<16?7:0);
             }
-            int capacity=box?4:exposed?3:2;
-            for(int n=0;n<capacity;n++)
+            for(int i=team*11+1;i<team*11+11;i++)
+                if(!reserved[i] && Marked[i]>=0 && clock<commitment[i]) danger[Marked[i]]+=3;
+            int remaining=box || exposed?3:2;
+            while(remaining>0)
             {
                 int rival=-1;
                 float priority=float.NegativeInfinity;
@@ -233,26 +250,25 @@ namespace Footera
                 var passLine=Unit(m.Ball-projected,inside);
                 if(!box && Vector2.Dot(passLine,inside)>.15f)
                     spot+=passLine*.55f;
-                int marker=BestFit(m,team,spot,Role.Mark,rival);
-                if(marker<0) break;
                 bool track=Vector2.Dot(q.Velocity,inside)>2 || (projected.X-m.Ball.X)*sign<0 || box;
                 if(!track) spot=projected+Limit((m.Ball-projected)*.28f,4)+inside*.8f;
                 else if(!box && Vector2.Dot(q.Velocity,inside)>2)
                     spot+=inside*Bound(Vector2.Dot(q.Velocity,inside)*.20f,0,1.6f);
-                if(Vector2.DistanceSquared(spot,centre)<5 || Vector2.DistanceSquared(spot,engage)<5)
-                    spot=projected+inside*1.25f+new Vector2(-inside.Y,inside.X)*(projected.Y*sign>0?-1.6f:1.6f);
-                // Two runs into one channel need staggered defenders, not two
-                // markers chasing the same patch of grass.
-                for(int j=team*11+1;j<team*11+11;j++)
-                {
-                    if(!reserved[j] || m.Players[j].SentOff || Roles[j]!=Role.Mark) continue;
-                    var space=spot-Target[j];
-                    if(space.LengthSquared()<6.25f)
-                        spot=Target[j]+Unit(space,new Vector2(-inside.Y,inside.X))*2.5f;
-                }
+                // Runs into a lane already covered by a teammate do not consume
+                // another marker. Screen the next threat instead.
+                if(box && (ManualContest(m,team,spot) || Vector2.DistanceSquared(spot,engage)<13 ||
+                    Vector2.DistanceSquared(spot,centre)<11 || Covered(m,team,spot,3.9f,true))) continue;
+                int marker=BestFit(m,team,spot,Role.Mark,rival);
+                if(marker<0) break;
+                remaining--;
                 Assign(marker,track?Role.Mark:Role.Screen,spot,rival);
             }
 
+            if(box)
+            {
+                ProtectBox(m,team,goal,front);
+                return;
+            }
             for(int i=team*11+1;i<(team+1)*11;i++)
             {
                 if(reserved[i]) continue;
@@ -261,9 +277,9 @@ namespace Footera
                 if(!Reconsider(i,changed) && (Roles[i]==Role.Shape || Roles[i]==Role.Recover)) continue;
                 float line=p.Slot<=4?14:p.Slot<=8?4:-9;
                 float baseDepth=Bound(depth*.68f+7,7,54);
-                float station=Bound(baseDepth-line+(box?5:0),4,63);
-                float width=box?.47f:exposed?.59f:.71f;
-                if(p.Slot<=4 && !box && carrier>=0)
+                float station=Bound(baseDepth-line,4,63);
+                float width=exposed?.59f:.71f;
+                if(p.Slot<=4 && carrier>=0)
                 {
                     // Drop the line together when a wide runner can get in behind.
                     float drop=Bound(Vector2.Dot(m.Players[carrier].Velocity,toward)*.65f,0,4);
@@ -271,8 +287,46 @@ namespace Footera
                     if(Math.Abs(m.Ball.Y)>15) width=.82f;
                 }
                 var target=goal+new Vector2(sign*station,p.Anchor.Y*width+Bound(m.Ball.Y*.36f,-9,9));
-                if(box && p.Slot<=4) target.X=goal.X+sign*Bound(depth*.52f,4,12);
                 Assign(i,recover?Role.Recover:Role.Shape,target);
+            }
+        }
+
+        bool Covered(MatchModel m,int team,Vector2 point,float radius,bool markersOnly=false)
+        {
+            for(int j=team*11;j<team*11+11;j++)
+            {
+                if(!reserved[j] || m.Players[j].SentOff || m.Players[j].Fallen>0) continue;
+                if(markersOnly && Roles[j]!=Role.Mark) continue;
+                if(Vector2.DistanceSquared(point,Target[j])<radius*radius) return true;
+            }
+            return false;
+        }
+
+        void Guard(MatchModel m,int team,Station zone,Vector2 point)
+        {
+            if(!Covered(m,team,point,5.3f)) Fill(m,team,zone,Role.Screen,point);
+        }
+
+        void ProtectBox(MatchModel m,int team,Vector2 goal,Vector2 front)
+        {
+            int sign=team==0?1:-1, side=ballSide[team];
+            float depth=Bound((front.X-goal.X)*sign,0,25);
+            float line=Bound(depth*.54f+2.4f,6.7f,13);
+            float shift=Bound(front.Y*.23f,-4,4);
+            Guard(m,team,Station.FarGuard,goal+new Vector2(sign*(line+.6f),-side*6.3f+shift*.32f));
+            Guard(m,team,Station.NearGuard,goal+new Vector2(sign*line,side*6.3f+shift*.55f));
+            Guard(m,team,Station.Cutback,goal+new Vector2(sign*(line+5.4f),shift*.5f));
+            Guard(m,team,Station.Shield,goal+new Vector2(sign*(line+11.5f),shift+side*4));
+            // Unassigned players protect the second line and an outlet. No
+            // additional fallback back line behind the already allocated guards.
+            for(int i=team*11+1;i<team*11+11;i++)
+            {
+                if(reserved[i]) continue;
+                var p=m.Players[i];
+                float station=p.Slot>=9?line+24:p.Slot<=4?line+8:line+14;
+                float width=p.Anchor.Y*(p.Slot>=9?1.35f:.82f)+shift;
+                var target=goal+new Vector2(sign*station,width);
+                Assign(i,(p.Position.X-target.X)*sign>5?Role.Recover:Role.Shape,target);
             }
         }
     }
