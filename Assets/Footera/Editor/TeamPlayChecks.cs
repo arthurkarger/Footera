@@ -124,6 +124,32 @@ namespace Footera.Editor
                 brain.Plan(m,Tick);
                 Require(brain.Roles[start+9]==TeamBrain.Role.Return,"the passer moves for a return");
 
+                // Open pitch: a striker should keep the ball rather than recycle it instantly.
+                m=Fixture(Vector2.Zero,Vector2.Zero);
+                brain.Restart();
+                for(int n=0;n<11;n++)
+                {
+                    m.Players[start+n].Position=new Vector2(-20,5*(n-5))*sign;
+                    m.Players[opposition+n].Position=new Vector2(36,5*(n-5))*sign;
+                }
+                m.Owner=start+9;
+                m.LastTouch=team;
+                m.Players[m.Owner].Position=Vector2.Zero;
+                m.Players[m.Owner].Facing=Vector2.UnitX*sign;
+                m.Players[start+10].Position=new Vector2(-5,8)*sign;
+                m.Ball=Vector2.UnitX*sign*.5f;
+                brain.Plan(m,Tick);
+                brain.PlayBall(m,m.Owner,.45f);
+                Require(m.Owner==start+9 && brain.Target[start+9].X*sign>2,
+                    "open lane favours controlled forward dribbling on either team");
+
+                // Block the direct path: the carry target must seek a lateral exit.
+                m.Players[opposition+2].Position=new Vector2(3,0)*sign;
+                brain.Restart();
+                brain.Plan(m,Tick);
+                Require(Math.Abs(brain.Target[start+9].Y)>1.2f,
+                    "carrier chooses a side when a defender blocks the direct lane");
+
                 m=ShotFixture(42,50,2);
                 if(team==1)
                 {
