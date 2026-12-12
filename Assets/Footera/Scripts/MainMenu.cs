@@ -15,7 +15,7 @@ namespace Footera
         int selected, lastFrame = -1;
         float scroll, dragOrigin, dragStartScroll;
         int dragStartIndex;
-        bool dragging;
+        bool dragging, dragMoved;
         Texture2D playerArt, stadiumArt;
         GUIStyle hero, subtitle, tileTitle, tileSelected, tileDetail, tileDetailSelected, arrow;
         static readonly string[] Names = {"PARTIDA RÁPIDA","TREINAMENTO","CAMPEONATOS","CONFIGURAÇÕES","CONTROLES","CRÉDITOS"};
@@ -41,6 +41,7 @@ namespace Footera
         {
             volume = Mathf.Clamp01(PlayerPrefs.GetFloat(VolumeKey, 1f));
             fps = PlayerPrefs.GetInt(FpsKey, 60) == 30 ? 30 : 60;
+            if(Application.isMobilePlatform) Input.simulateMouseWithTouches=true;
             playerArt = Resources.Load<Texture2D>("Menu/Player");
             stadiumArt = Resources.Load<Texture2D>("Menu/Stadium");
             Apply();
@@ -133,7 +134,8 @@ namespace Footera
             GUI.matrix = Matrix4x4.identity;
             Fill(new Rect(0,0,Screen.width,Screen.height), Background);
             GUI.matrix = Layout();
-            if(page == 0)
+            int displayedPage=page;
+            if(displayedPage == 0)
             {
                 NavigateHome();
                 Home();
@@ -149,14 +151,15 @@ namespace Footera
                     page=0;
                     e.Use();
                 }
+                switch(displayedPage)
+                {
+                    case 1: QuickMatch(); break;
+                    case 2: Settings(); break;
+                    case 3: Controls(); break;
+                    default: Credits(); break;
+                }
+                GUI.Label(new Rect(60,658,750,35), "OFFLINE  /  " + Application.version, small);
             }
-            if(page == 0) { }
-            else if(page == 1) QuickMatch();
-            else if(page == 2) Settings();
-            else if(page == 3) Controls();
-            else Credits();
-
-            if(page != 0) GUI.Label(new Rect(60,658,750,35), "OFFLINE  /  " + Application.version, small);
             GUI.matrix = old;
         }
 
@@ -200,6 +203,7 @@ namespace Footera
             else if(e.type==EventType.MouseDown && e.button==0 && CarouselArea.Contains(p))
             {
                 dragging=true;
+                dragMoved=false;
                 dragOrigin=p.x;
                 dragStartIndex=selected;
                 dragStartScroll=scroll;
@@ -208,6 +212,7 @@ namespace Footera
             else if(e.type==EventType.MouseDrag && dragging)
             {
                 float dx=p.x-dragOrigin;
+                dragMoved |= Mathf.Abs(dx)>=42;
                 scroll=Mathf.Clamp(dragStartScroll-dx,0f,MaxScroll);
                 int steps=Mathf.Abs(dx)<42?0:Mathf.Max(1,Mathf.RoundToInt(Mathf.Abs(dx)/TileStep));
                 Select(dragStartIndex+(dx<0?steps:-steps));
@@ -222,7 +227,7 @@ namespace Footera
                     int steps=Mathf.Max(1,Mathf.RoundToInt(Mathf.Abs(dx)/TileStep));
                     Select(dragStartIndex+(dx<0?steps:-steps));
                 }
-                else if(CarouselArea.Contains(p))
+                else if(!dragMoved && CarouselArea.Contains(p))
                 {
                     float x=p.x-CarouselArea.x+dragStartScroll;
                     int index=Mathf.FloorToInt(x/TileStep);

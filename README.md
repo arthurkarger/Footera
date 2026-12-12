@@ -2,6 +2,10 @@
 
 Futebol 3D offline em Unity 6 (6000.0.83f1), C# e URP 17.0.4. Você controla o Azul contra o Coral em uma partida 11 × 11 de quatro minutos de bola em jogo. O relógio do placar representa 90 minutos. O aro amarelo identifica o jogador sob seu controle.
 
+## Menu principal
+
+A tela inicial usa um carrossel horizontal de seis blocos, com destaque e descrição da opção selecionada. No Android, deslize os blocos ou toque neles; no PC, use as setas, A/D, a roda do mouse ou arraste. Toque novamente na opção selecionada, pressione Enter ou use o botão Jogar/Abrir. Treinamento e Campeonatos estão marcados como futuros modos. O menu salva o volume e o limite de 30 ou 60 FPS. O estádio 3D e os jogadores só são criados ao entrar em campo.
+
 ## Jogar no Editor
 
 Abra a raiz do projeto pelo Unity Hub, aguarde a importação e abra **Assets/Footera/Scenes/Match.unity**. Pressione **Play**. A configuração inicial do URP é criada na primeira importação. Para reaplicá-la, use **Footera > Initialize project**.
