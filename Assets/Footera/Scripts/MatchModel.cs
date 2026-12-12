@@ -122,6 +122,7 @@ namespace Footera
 
         public void NewMatch()
         {
+            Array.Clear(report,0,report.Length);
             ResetRules();
             Goals[0] = Goals[1] = 0;
             Remaining = Duration;
@@ -200,6 +201,9 @@ namespace Footera
                 if (delay <= 0) State = Phase.Playing;
                 return;
             }
+            // Count controlled time and passes in flight, excluding loose balls and stoppages.
+            int possession=Owner>=0?Players[Owner].Team:intendedReceiver>=0?LastTouch:-1;
+            if(possession>=0) report[possession].PossessionSeconds+=Math.Min(dt,Remaining);
             Remaining = Math.Max(0, Remaining - dt);
             if (Remaining == 0 && penaltyKeeper<0)
             {
@@ -492,6 +496,7 @@ namespace Footera
             CelebratingPlayer = kicker >= 0 && Players[kicker].Team == team && Players[kicker].Slot != 0
                 ? kicker : Nearest(team, new Vector2(end * HalfLength, z), -1, true);
             CelebrationElapsed = 0;
+            RecordOnTarget(team);
             Goals[team]++;
             State = Phase.Celebrating;
             Notice = team == 0 ? "Gol do Azul!" : "Gol do Coral!";
@@ -738,6 +743,7 @@ namespace Footera
                 Height=impactHeight;
                 if(keeperHit!=KeeperPart.None)
                 {
+                    RecordSave(p.Team);
                     ResetDelivery();
                     ResolveKeeperSave(contact,keeperHit,Vector2.Lerp(p.PreviousPosition,p.Position,fraction));
                     return;
@@ -912,6 +918,7 @@ namespace Footera
 
         void Control(int id,Vector2 exit,bool caught=false)
         {
+            pendingShot=-1;
             collectedByHand=caught;
             cushionedTackle=false;
             var p = Players[id];
@@ -996,6 +1003,7 @@ namespace Footera
             kicker = id;
             reclaimDelay = passDuration + .05f;
             LastTouch = p.Team;
+            report[p.Team].Passes++;
             BallMode = loft ? BallState.LoftPass : through ? BallState.ThroughPass : BallState.GroundPass;
             if (p.Team == 0) Selected = target;
             RecordPlay(id);
@@ -1035,6 +1043,7 @@ namespace Footera
             kicker = id;
             reclaimDelay = .32f;
             LastTouch = p.Team;
+            RecordShot(p.Team);
             BallMode = BallState.Shot;
             RecordPlay(id);
             intent=default;

@@ -373,6 +373,11 @@ namespace Footera.Editor
                     }
                 }
                 Require(m.State==Phase.Finished,"match did not finish");
+                var home=m.Totals(0);
+                var away=m.Totals(1);
+                Require(home.Fouls+away.Fouls==m.Fouls && home.OnTarget<=home.Shots &&
+                    away.OnTarget<=away.Shots && home.PossessionSeconds+away.PossessionSeconds<=MatchModel.Duration+.1f,
+                    "match report totals agree with referee, clock and shots");
             }
             Require(challenges>0 && interceptions>0 && shots>0,"missing defensive or attacking activity");
             Debug.Log($"A player with two teammates within four metres in {crowded}/{boxSamples} box samples.");

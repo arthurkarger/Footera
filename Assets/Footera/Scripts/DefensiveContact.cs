@@ -232,6 +232,7 @@ namespace Footera
             float arrival=Vector2.Dot(p.Velocity-BallVelocity,normal);
             var exit=Unit(p.Velocity,p.Facing);
             Ball=point;
+            report[p.Team].Tackles++;
             LoseBalance(runner,normal,point);
             if(arrival<10 && Vector2.DistanceSquared(p.Velocity,BallVelocity)<110 &&
                 p.Tackle.Recovery<=0 && Vector2.Dot(p.Facing,normal)>.12f &&

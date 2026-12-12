@@ -13,7 +13,7 @@ namespace Footera
         bool keyboardCharge, lowCharge;
         Rect safe;
         float scale;
-        Rect pad, pass, action, swap, again, sprint, protect;
+        Rect pad, pass, action, swap, sprint, protect;
         GUIStyle label;
         Texture2D disc;
         string clock = "00:00", score = "";
@@ -32,13 +32,22 @@ namespace Footera
             swap=new Rect(w-177,h-173,66,66);
             sprint=new Rect(w-86,h-222,68,68);
             protect=new Rect(w-258,h-103,64,64);
-            again=new Rect(w/2-90,h/2+14,180,48);
         }
 
-        public Commands Read(MatchModel model, out bool replay)
+        public void Cancel()
+        {
+            keyboardCharge=lowCharge=false;
+            contactFinger=-1;
+            contact=V2.Zero;
+            mobile.BeginFrame(MobileInput.Mode.Locked,-1,false,Time.unscaledTime);
+            var discard=new Commands();
+            mobile.EndFrame(ref discard);
+            previousSecond=previousScore=-1;
+        }
+
+        public Commands Read(MatchModel model)
         {
             Layout();
-            replay = Input.GetKeyDown(KeyCode.Return);
             if(model.State==Phase.Celebrating || model.SettingUp || model.Stage==BoundaryStage.Throw)
             {
                 keyboardCharge=false;
@@ -49,7 +58,7 @@ namespace Footera
                 mobile.EndFrame(ref locked);
                 if(model.SettingUp)
                 {
-                    locked.Skip=Input.GetKeyDown(KeyCode.Space) || replay;
+                    locked.Skip=Input.GetKeyDown(KeyCode.Space) || Input.GetKeyDown(KeyCode.Return);
                     for(int i=0;i<Input.touchCount;i++)
                         if(Input.GetTouch(i).phase==TouchPhase.Began) locked.Skip=true;
                 }
@@ -106,8 +115,7 @@ namespace Footera
                 var hit=MobileInput.Button.None;
                 if(phase==MobileInput.Phase.Start)
                 {
-                    if(model.State==Phase.Finished && again.Contains(point)) replay=true;
-                    else if(aiming && contactFinger<0 && contactArea.Contains(point)) contactFinger=touch.fingerId;
+                    if(aiming && contactFinger<0 && contactArea.Contains(point)) contactFinger=touch.fingerId;
                     else if(pad.Contains(point)) hit=MobileInput.Button.Stick;
                     else if(pass.Contains(point)) hit=MobileInput.Button.Pass;
                     else if(action.Contains(point)) hit=MobileInput.Button.Shoot;
@@ -166,13 +174,13 @@ namespace Footera
 
         static bool Held(KeyCode a,KeyCode b) => Input.GetKey(a)||Input.GetKey(b);
 
-        public void Draw(MatchModel m,Camera camera)
+        public void Draw(MatchModel m,Camera camera,MainMenu menu)
         {
             if(Event.current.type!=EventType.Repaint) return;
             Layout();
             if(label==null)
             {
-                label=new GUIStyle(GUI.skin.label) {alignment=TextAnchor.MiddleCenter,fontStyle=FontStyle.Bold};
+                label=new GUIStyle(GUI.skin.label) {alignment=TextAnchor.MiddleCenter,fontStyle=FontStyle.Bold,richText=false};
                 label.normal.textColor=Color.white;
                 disc=new Texture2D(64,64,TextureFormat.RGBA32,false);
                 var pixels=new Color32[64*64];
@@ -188,25 +196,30 @@ namespace Footera
             GUI.matrix=Matrix4x4.TRS(new Vector3(safe.x,safe.y,0),Quaternion.identity,new Vector3(scale,scale,1));
             float w=safe.width/scale,h=safe.height/scale;
             var navy=new Color(.035f,.085f,.12f,.91f);
-            int elapsed=Mathf.FloorToInt((MatchModel.Duration-m.Remaining)*5400f/MatchModel.Duration);
+            int elapsed=MainMenu.Elapsed(m);
             if(elapsed!=previousSecond)
             {
-                clock=(elapsed/60).ToString("00")+":"+(elapsed%60).ToString("00");
+                clock=MainMenu.Clock(elapsed);
                 previousSecond=elapsed;
             }
             int signature=m.Goals[0]*1000+m.Goals[1];
             if(signature!=previousScore) { score=m.Goals[0]+"  –  "+m.Goals[1]; previousScore=signature; }
-            Panel(new Rect(12,12,58,34),"AZU",new Color(.09f,.31f,.68f),15);
+            bool blue=menu.Kit==0;
+            var azul=new Color(.09f,.31f,.68f);
+            var coral=new Color(.72f,.20f,.14f);
+            Panel(new Rect(12,12,58,34),blue?"AZU":"COR",blue?azul:coral,15);
             Panel(new Rect(70,12,72,34),score,navy,18);
-            Panel(new Rect(142,12,58,34),"COR",new Color(.72f,.20f,.14f),15);
+            Panel(new Rect(142,12,58,34),blue?"COR":"AZU",blue?coral:azul,15);
             Panel(new Rect(200,12,74,34),clock,navy,16);
             if(m.CardTime>0)
             {
                 bool caution=m.DisplayCard==Sanction.Yellow;
                 Panel(new Rect(14,55,21,30),"",caution?Color.yellow:Color.red,12);
-                Panel(new Rect(37,55,147,30),m.Booked<11?(caution?"Azul · Amarelo":"Azul · Expulsão"):
+                Panel(new Rect(37,55,147,30),(m.Booked<11)==blue?(caution?"Azul · Amarelo":"Azul · Expulsão"):
                     (caution?"Coral · Amarelo":"Coral · Expulsão"),navy,14);
             }
+            else if(m.State==Phase.Playing && !m.TakingKick)
+                Panel(new Rect(12,49,184,25),menu.SelectedName(m.Selected),navy,13);
             if(m.Advantage) Panel(new Rect(w/2-65,16,130,32),"Vantagem",navy,16);
             if(m.TakingKick)
             {
@@ -214,10 +227,13 @@ namespace Footera
                 if(m.Attacking && m.Ready && !m.RunningUp) DrawAim(m,camera,navy);
             }
             if(m.State!=Phase.Playing)
-                Panel(new Rect(w/2-115,m.State==Phase.Finished?h/2-44:18,230,40),m.Notice,navy,20);
-            if(m.State==Phase.Finished)
-                Panel(again,Application.isMobilePlatform?"Jogar novamente":"Enter · Nova partida",navy,17);
-            else if(m.SettingUp)
+            {
+                string notice=m.Notice;
+                if(m.State==Phase.Celebrating && !blue)
+                    notice=notice=="Gol do Azul!"?"Gol do Coral!":"Gol do Azul!";
+                Panel(new Rect(w/2-115,18,230,40),notice,navy,20);
+            }
+            if(m.SettingUp)
                 Panel(new Rect(w/2-103,h-40,206,28),Application.isMobilePlatform?"Toque para adiantar":"Espaço · Adiantar",navy,14);
             else if(m.State==Phase.Celebrating || m.Stage==BoundaryStage.Throw) { /* Input locked. */ }
             else if(Application.isMobilePlatform)

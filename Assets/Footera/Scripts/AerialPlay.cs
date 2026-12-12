@@ -212,6 +212,7 @@ namespace Footera
             intent=default;
             FlightTime=nextForecast=0;
             reclaimDelay=.24f;
+            if(shot) RecordShot(p.Team);
             BallMode=shot?BallState.Shot:BallState.Contest;
             if(shot) foreach(var player in Players) player.KeeperCommitted=false;
             brain.Reset();

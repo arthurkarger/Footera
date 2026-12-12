@@ -38,6 +38,7 @@ namespace Footera.Editor
             for(int i=0;i<Math.Ceiling((initial+.1f)/Tick) && m.Owner<0;i++)
                 m.Step(Tick, new Commands {Move = -Vector2.UnitX});
             Require(m.Owner==10 && m.Selected==10, "unopposed pass reaches moving receiver despite stick input");
+            Require(m.Totals(0).Passes==1 && m.Totals(1).Passes==0,"report counts each delivery once");
         }
 
         static void CheckCounterAndReturn()
@@ -67,6 +68,7 @@ namespace Footera.Editor
             m.Shoot(9,Vector2.UnitY,.68f,true);
             for(int i=0;i<60 && m.State==Phase.Playing;i++) m.Step(Tick,default);
             Require(m.Goals[0]==1,"exposed far corner beats wrong-footed keeper");
+            Require(m.Totals(0).Shots==1 && m.Totals(0).OnTarget==1,"goal is one shot on target");
 
             m=ShotFixture(43,49,0);
             m.Shoot(9,Vector2.UnitX,.65f,true);
@@ -74,6 +76,7 @@ namespace Footera.Editor
             m.Players[11].Position=new Vector2(49,m.Ball.Y+(49-m.Ball.X)*m.BallVelocity.Y/m.BallVelocity.X);
             for(int i=0;i<30 && m.BallMode==BallState.Shot;i++) m.Step(Tick,default);
             Require(m.LastTouch==1 && m.Owner<0 && m.Goals[0]==0,"keeper parries reachable shot");
+            Require(m.Totals(0).Shots==1 && m.Totals(0).OnTarget==1,"parried goal-bound shot");
 
             m=ShotFixture(24,50,2);
             m.Shoot(9,Vector2.UnitX,.75f,true);
@@ -81,6 +84,7 @@ namespace Footera.Editor
             blocker.Position=m.Ball+Vector2.Normalize(m.BallVelocity)*4;
             for(int i=0;i<22 && m.BallMode==BallState.Shot;i++) m.Step(Tick,default);
             Require(m.BallMode==BallState.Contest && m.Owner<0 && m.LastTouch==1,"body contact rebounds without possession");
+            Require(m.Totals(0).Shots==1 && m.Totals(0).OnTarget==0,"blocked shot is not a save");
 
             m=ShotFixture(35,42,0);
             m.Shoot(9,Vector2.UnitX,.7f,chip:true);
@@ -471,6 +475,7 @@ namespace Footera.Editor
             Require(m.Boundary==BoundaryKind.Corner && m.SettingUp,"deflection beyond goal line awards a corner");
             for(int n=0;n<240 && m.State==Phase.Restart;n++) m.Step(Tick,default);
             Require(m.CornerReady && m.State==Phase.Playing && m.Players[m.Owner].Attack==end,"correct corner taker");
+            Require(m.Totals(attack/11).Corners==1 && m.Totals(1-attack/11).Corners==0,"one corner awarded to the attacking team");
             return m;
         }
 
@@ -708,8 +713,10 @@ namespace Footera.Editor
 
             m=Trip(28,false,true);
             Require(m.Players[14].SentOff && m.Card==Sanction.Red,"denied clear chance outside area");
+            Require(m.Totals(1).Fouls==1 && m.Totals(0).Fouls==0,"report attributes the offence");
             m.NewMatch();
             Require(!m.Players[14].SentOff && m.Players[14].Cautions==0,"new match clears sanctions");
+            Require(m.Totals(1).Fouls==0 && m.Totals(0).PossessionSeconds==0,"new match clears the report");
             m=Trip(38,false,true,sideOn:true);
             Require(m.Kick==RestartType.Penalty && m.Card==Sanction.Yellow && !m.Players[14].SentOff,
                 "denial in the box while challenging for the ball is cautioned");

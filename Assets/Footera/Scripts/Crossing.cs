@@ -257,6 +257,7 @@ namespace Footera
             kicker=id;
             LastTouch=p.Team;
             reclaimDelay=.26f;
+            if(motion!=MotionKind.ThrowIn) report[p.Team].Passes++;
             BallMode=air?BallState.LoftPass:BallState.GroundPass;
             Owner=-1;
             protecting=false;

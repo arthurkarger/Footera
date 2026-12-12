@@ -150,6 +150,7 @@ namespace Footera
                 Denial=control && forward && distance<34 && cover<=1 && Math.Abs(point.Y)<19,
                 Promising=control && forward && distance<45 && cover<=3
             };
+            report[offender.Team].Fouls++;
             Fouls++;
             if(Advantage) CompleteAdvantage(false);
             bool liveShot=BallMode==BallState.Shot && LastTouch==attacker.Team;

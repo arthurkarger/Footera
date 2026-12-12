@@ -30,15 +30,17 @@ namespace Footera
         const float Tick=1f/60f;
 
         MainMenu menu;
-        bool returnToMenu;
+        readonly PauseFrame pause=new PauseFrame();
 
         void Awake()
         {
             menu = new MainMenu();
+            menu.PrepareBackdrop();
         }
 
         void BeginMatch()
         {
+            menu.ReleaseBackdrop();
             if(Application.isMobilePlatform) Input.multiTouchEnabled=true;
             match=new MatchModel();
             material=new Material(kitShader) {name="Footera · campo e uniformes"};
@@ -48,8 +50,8 @@ namespace Footera
             for(int i=0;i<players.Length;i++)
             {
                 var p=match.Players[i];
-                var kit=art.Kits[p.Team+(p.Slot==0?2:0)];
-                players[i]=new PlayerAnimator((p.Team==0?"Azul ":"Coral ")+(p.Slot+1),transform,kit,material,controller,i);
+                var kit=art.Kits[(p.Team^menu.Kit)+(p.Slot==0?2:0)];
+                players[i]=new PlayerAnimator(menu.Team(p.Team)+" "+(p.Slot+1),transform,kit,material,controller,i);
             }
             official=new PlayerAnimator("Árbitro",transform,art.Kits[4],material,controller,22);
             yellow=art.Spawn("Amarelo",art.Yellow,official.CardHand);
@@ -71,27 +73,70 @@ namespace Footera
             Present(0);
         }
 
+        static bool PausePressed()
+        {
+            if(Input.GetKeyDown(KeyCode.Escape)) return true;
+            var hit=GlassUI.PauseArea;
+            for(int i=0;i<Input.touchCount;i++)
+            {
+                var t=Input.GetTouch(i);
+                if(t.phase==TouchPhase.Began && hit.Contains(new Vector2(t.position.x,Screen.height-t.position.y)))
+                    return true;
+            }
+            var mouse=Input.mousePosition;
+            return Input.GetMouseButtonDown(0) && hit.Contains(new Vector2(mouse.x,Screen.height-mouse.y));
+        }
+
+        void OpenMenu()
+        {
+            pending=default;
+            controls.Cancel();
+            menu.OpenReport(match);
+            pause.Freeze(broadcast,!menu.Finished);
+        }
+
+        void CloseMenu(bool restart)
+        {
+            pause.Restore();
+            menu.CloseReport();
+            if(!restart) return;
+            match=new MatchModel();
+            audio.Reset(match);
+            accumulated=setView=0;
+            focus=followSpeed=Vector3.zero;
+            cameraOffset=BroadcastOffset;
+            broadcast.fieldOfView=BroadcastFov;
+            Capture();
+            art.UpdateNets(match,0);
+            Present(0);
+        }
+
+        void OnApplicationPause(bool paused)
+        {
+            if(paused && match!=null && !menu.InMatch) OpenMenu();
+        }
+
         void Update()
         {
-            if(returnToMenu)
+            if(match==null || menu.InMatch)
             {
-                UnityEngine.SceneManagement.SceneManager.LoadScene(gameObject.scene.name);
+                if(menu.InMatch) pause.FinishCapture();
+                if(Input.GetKeyDown(KeyCode.Escape)) menu.Back();
+                switch(menu.Consume())
+                {
+                    case MainMenu.Action.Start: BeginMatch();break;
+                    case MainMenu.Action.Resume: CloseMenu(false);break;
+                    case MainMenu.Action.Restart: CloseMenu(true);break;
+                    case MainMenu.Action.Leave:
+                        pause.Restore();
+                        UnityEngine.SceneManagement.SceneManager.LoadScene(gameObject.scene.name);
+                        break;
+                }
                 return;
             }
-            if(match == null)
-            {
-                if(menu.StartRequested) BeginMatch();
-                return;
-            }
-            var input=controls.Read(match,out bool replay);
-            if(replay && match.State==Phase.Finished)
-            {
-                match.NewMatch();
-                audio.Reset(match);
-                focus=followSpeed=Vector3.zero;
-                pending=new Commands();
-                Capture();
-            }
+            // Before controls.Read: a pause tap must never skip a restart or fire a shot.
+            if(PausePressed()) { OpenMenu();return; }
+            var input=controls.Read(match);
             pending.Queue(input);
             accumulated+=Mathf.Min(Time.deltaTime,.1f);
             while(accumulated>=Tick)
@@ -116,6 +161,7 @@ namespace Footera
             art.UpdateNets(match,Time.deltaTime);
             Present(Time.deltaTime);
             audio.UpdateMix(match,Time.unscaledDeltaTime);
+            if(match.State==Phase.Finished) OpenMenu();
         }
 
         void Capture()
@@ -228,12 +274,14 @@ namespace Footera
 
         void OnGUI()
         {
-            if(match==null) { menu.Draw(); return; }
-            controls.Draw(match,broadcast);
-            if(match.State==Phase.Finished && menu.DrawReturnButton()) returnToMenu=true;
+            if(match==null || menu.InMatch) { menu.Draw(match,pause.Image);return; }
+            controls.Draw(match,broadcast,menu);
+            menu.PauseButton();
         }
         void OnDestroy()
         {
+            pause.Restore();
+            menu?.ReleaseBackdrop();
             audio?.Dispose();
             official?.Dispose();
             controls.Dispose();

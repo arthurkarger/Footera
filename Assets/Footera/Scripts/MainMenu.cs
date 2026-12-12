@@ -1,381 +1,281 @@
 using UnityEngine;
+using static Footera.GlassUI;
 
 namespace Footera
 {
-    // A lightweight, safe-area-aware front end; no stadium assets are allocated until Play.
-    internal sealed class MainMenu
+    internal sealed partial class MainMenu
     {
-        const string VolumeKey = "Footera.Menu.Volume";
-        const string FpsKey = "Footera.Menu.Fps";
-        static readonly Color Background = new Color32(12, 22, 23, 255);
-        static readonly Color Panel = new Color32(28, 43, 41, 255);
-        static readonly Color Accent = new Color32(214, 255, 84, 255);
-        static readonly Color Muted = new Color32(165, 186, 178, 255);
-        int page, fps;
-        int selected, lastFrame = -1;
-        float scroll, dragOrigin, dragStartScroll;
-        int dragStartIndex;
-        bool dragging, dragMoved;
-        Texture2D playerArt, stadiumArt;
-        GUIStyle hero, subtitle, tileTitle, tileSelected, tileDetail, tileDetailSelected, arrow;
-        static readonly string[] Names = {"PARTIDA RÁPIDA","TREINAMENTO","CAMPEONATOS","CONFIGURAÇÕES","CONTROLES","CRÉDITOS"};
-        static readonly string[] Headlines = {"PARTIDA\nRÁPIDA","TREINAMENTO","CAMPEONATOS","CONFIGURAÇÕES","CONTROLES","CRÉDITOS"};
-        static readonly string[] Descriptions = {
-            "Entre em campo e dispute uma partida 11 × 11.",
-            "Pratique suas jogadas e aperfeiçoe sua técnica.",
-            "Dispute títulos e escreva sua história.",
-            "Ajuste o volume e o limite de quadros.",
-            "Conheça os comandos para PC e Android.",
-            "Conheça o projeto independente Footera."
-        };
-        static readonly string[] Details = {"11 × 11  /  OFFLINE","EM BREVE","EM BREVE","PREFERÊNCIAS","GUIA DE JOGO","SOBRE O JOGO"};
-        const float TileStep = 254f, TileWidth = 242f, ViewWidth = 1160f;
-        static readonly Rect CarouselArea = new Rect(60, 550, ViewWidth, 108);
-        static float MaxScroll => TileStep * (Names.Length - 1) + TileWidth - ViewWidth;
-        float TargetScroll => Mathf.Clamp(selected * TileStep - TileStep, 0f, MaxScroll);
-        float volume;
-        GUIStyle heading, title, body, small, button, disabled, centered;
-        public bool StartRequested { get; private set; }
-
-        public MainMenu()
+        internal enum Action { None, Start, Resume, Restart, Leave }
+        enum Page { Home, Teams, Preferences, Guide, Credits, Pause, Squad, Restart, Leave, Result }
+        const string VolumeKey="Footera.Menu.Volume", FpsKey="Footera.Menu.Fps", KitKey="Footera.Menu.Kit";
+        readonly GlassUI ui=new GlassUI();
+        readonly Texture2D stadium=Resources.Load<Texture2D>("Menu/Night");
+        readonly string version="OFFLINE     /     v"+Application.version;
+        RenderTexture frost;
+        float volume,opened;
+        int fps;
+        bool dragging;
+        Page page,next;
+        Action command;
+        float W => ui.Width;
+        internal int Kit { get; private set; }
+        internal bool InMatch { get; private set; }
+        internal bool Finished { get; private set; }
+        internal string Team(int side) => (side^Kit)==0?"Azul":"Coral";
+        Glyph Crest(int side) => (side^Kit)==0?Glyph.Azul:Glyph.Coral;
+        internal MainMenu()
         {
-            volume = Mathf.Clamp01(PlayerPrefs.GetFloat(VolumeKey, 1f));
-            fps = PlayerPrefs.GetInt(FpsKey, 60) == 30 ? 30 : 60;
             if(Application.isMobilePlatform) Input.simulateMouseWithTouches=true;
-            playerArt = Resources.Load<Texture2D>("Menu/Player");
-            stadiumArt = Resources.Load<Texture2D>("Menu/Stadium");
-            Apply();
+            volume=Mathf.Clamp01(PlayerPrefs.GetFloat(VolumeKey,1));
+            fps=PlayerPrefs.GetInt(FpsKey,60)==30?30:60;
+            Kit=PlayerPrefs.GetInt(KitKey,0)==1?1:0;
+            AudioListener.volume=volume;
+            Application.targetFrameRate=fps;
+            LoadSquad();
+            Show(Page.Home);
         }
 
-        void Apply()
+        // A single filtered copy behind secondary screens keeps the stadium
+        // lights from competing with the type. Release it before loading a match.
+        internal void PrepareBackdrop()
         {
-            AudioListener.volume = volume;
-            Application.targetFrameRate = fps;
+            if(!stadium || frost) return;
+            var active=RenderTexture.active;
+            frost=RenderTexture.GetTemporary(240,135,0,RenderTextureFormat.ARGB32);
+            frost.filterMode=FilterMode.Bilinear;
+            frost.wrapMode=TextureWrapMode.Clamp;
+            Graphics.Blit(stadium,frost);
+            RenderTexture.active=active;
         }
 
-        void Save()
+        internal void ReleaseBackdrop()
         {
-            PlayerPrefs.SetFloat(VolumeKey, volume);
-            PlayerPrefs.SetInt(FpsKey, fps);
-            PlayerPrefs.Save();
-            Apply();
+            if(frost) RenderTexture.ReleaseTemporary(frost);
+            frost=null;
         }
 
-        void InitStyles()
+        internal Action Consume()
         {
-            if(heading != null) return;
-            heading = MakeLabel(64, Accent, FontStyle.BoldAndItalic);
-            title = MakeLabel(34, Color.white, FontStyle.Bold);
-            body = MakeLabel(23, Color.white);
-            small = MakeLabel(18, Muted);
-            centered = MakeLabel(23, Color.white, FontStyle.Bold);
-            centered.alignment = TextAnchor.MiddleCenter;
-            button = new GUIStyle(GUIStyle.none) { fontSize = 23, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(22, 10, 0, 0) };
-            button.normal.textColor = Color.white;
-            button.hover.textColor = Accent;
-            button.active.textColor = Accent;
-            disabled = new GUIStyle(button);
-            disabled.normal.textColor = Muted;
-            hero = MakeLabel(64, Color.white, FontStyle.BoldAndItalic);
-            subtitle = MakeLabel(25, Color.white);
-            subtitle.wordWrap = true;
-            tileTitle = MakeLabel(21, Color.white, FontStyle.BoldAndItalic);
-            tileSelected = MakeLabel(21, Background, FontStyle.BoldAndItalic);
-            tileDetail = MakeLabel(15, Muted);
-            tileDetailSelected = MakeLabel(15, new Color32(47,65,52,255));
-            arrow = MakeLabel(40, Color.white, FontStyle.Bold);
-            arrow.alignment = TextAnchor.MiddleCenter;
-        }
-
-        static GUIStyle MakeLabel(int size, Color color, FontStyle style = FontStyle.Normal)
-        {
-            var result = new GUIStyle(GUI.skin.label) { fontSize = size, fontStyle = style, alignment = TextAnchor.MiddleLeft };
-            result.normal.textColor = color;
+            var result=command;
+            command=Action.None;
             return result;
         }
 
-        static void Fill(Rect rect, Color color)
+        internal void OpenReport(MatchModel m)
         {
-            var old = GUI.color;
-            GUI.color = color;
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-            GUI.color = old;
+            InMatch=true;
+            Finished=m.State==Phase.Finished;
+            ReadReport(m);
+            Show(Finished?Page.Result:Page.Pause);
         }
 
-        bool Card(Rect rect, string caption, bool primary = false, bool available = true)
+        internal void CloseReport()
         {
-            Fill(rect, primary ? Accent : Panel);
-            if(!available)
+            InMatch=Finished=false;
+            command=Action.None;
+        }
+
+        void Show(Page value)
+        {
+            if(value==Page.Squad) Edit(slot);
+            page=next=value;
+            dragging=false;
+            opened=Time.unscaledTime;
+            ui.Reset(page==Page.Teams?3:0);
+        }
+
+        internal void Back()
+        {
+            switch(page)
             {
-                GUI.Label(rect, caption, disabled);
-                return false;
-            }
-            var old = GUI.contentColor;
-            if(primary) GUI.contentColor = new Color32(17, 28, 18, 255);
-            bool clicked = GUI.Button(rect, caption, button);
-            GUI.contentColor = old;
-            return clicked;
-        }
-
-        // Scale the full landscape layout uniformly into the device safe area.
-        static Matrix4x4 Layout()
-        {
-            var safe = Screen.safeArea;
-            float scale = Mathf.Min(safe.width / 1280f, safe.height / 720f);
-            float x = safe.x + (safe.width - 1280f * scale) * .5f;
-            float y = Screen.height - safe.yMax + (safe.height - 720f * scale) * .5f;
-            return Matrix4x4.TRS(new Vector3(x,y,0), Quaternion.identity, new Vector3(scale,scale,1));
-        }
-
-        public void Draw()
-        {
-            InitStyles();
-            var old = GUI.matrix;
-            GUI.matrix = Matrix4x4.identity;
-            Fill(new Rect(0,0,Screen.width,Screen.height), Background);
-            GUI.matrix = Layout();
-            int displayedPage=page;
-            if(displayedPage == 0)
-            {
-                NavigateHome();
-                Home();
-            }
-            else
-            {
-                GUI.Label(new Rect(54,28,650,84), "FOOTERA", heading);
-                GUI.Label(new Rect(60,105,650,30), "THE BEAUTIFUL GAME", small);
-                Fill(new Rect(60,148,1160,2), Accent);
-                var e = Event.current;
-                if(e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape)
-                {
-                    page=0;
-                    e.Use();
-                }
-                switch(displayedPage)
-                {
-                    case 1: QuickMatch(); break;
-                    case 2: Settings(); break;
-                    case 3: Controls(); break;
-                    default: Credits(); break;
-                }
-                GUI.Label(new Rect(60,658,750,35), "OFFLINE  /  " + Application.version, small);
-            }
-            GUI.matrix = old;
-        }
-
-        void Select(int index)
-        {
-            selected = Mathf.Clamp(index, 0, Names.Length-1);
-        }
-
-        void OpenSelected()
-        {
-            switch(selected)
-            {
-                case 0: page=1; break;
-                case 3: page=2; break;
-                case 4: page=3; break;
-                case 5: page=4; break;
+                case Page.Home: break;
+                case Page.Pause: command=Action.Resume;break;
+                case Page.Result: next=Page.Leave;break;
+                case Page.Leave: case Page.Restart: next=Finished?Page.Result:Page.Pause;break;
+                default: next=InMatch?Page.Pause:Page.Home;break;
             }
         }
 
-        // IMGUI receives mouse events, including Unity's primary-touch mouse emulation.
-        // Own the whole gesture: a swipe never activates the tile underneath the finger.
-        void NavigateHome()
+        internal void PauseButton() => ui.PauseButton();
+
+        internal void Draw(MatchModel match,Texture frozen)
         {
-            var e=Event.current;
-            if(e.type==EventType.KeyDown)
+            if(next!=page)
             {
-                if(e.keyCode==KeyCode.LeftArrow || e.keyCode==KeyCode.A) Select(selected-1);
-                else if(e.keyCode==KeyCode.RightArrow || e.keyCode==KeyCode.D) Select(selected+1);
-                else if(e.keyCode==KeyCode.Return || e.keyCode==KeyCode.KeypadEnter || e.keyCode==KeyCode.Space) OpenSelected();
-                else return;
-                e.Use();
-                return;
+                GUI.FocusControl(null);
+                Show(next);
             }
-            var p=e.mousePosition;
-            if(e.type==EventType.ScrollWheel && CarouselArea.Contains(p))
+            var full=new Rect(0,0,Screen.width,Screen.height);
+            if(Event.current.type==EventType.Repaint)
             {
-                float delta=Mathf.Abs(e.delta.x)>Mathf.Abs(e.delta.y)?e.delta.x:e.delta.y;
-                if(Mathf.Abs(delta)>.01f) Select(selected+(delta>0?1:-1));
-                e.Use();
+                if(!InMatch && stadium)
+                    GUI.DrawTexture(full,page!=Page.Home && frost?(Texture)frost:stadium,ScaleMode.ScaleAndCrop);
+                if(InMatch && frozen) GUI.DrawTexture(full,frozen,ScaleMode.ScaleAndCrop);
+                float dim=InMatch?.56f:page==Page.Home?.09f:.56f;
+                Box(full,new Color(.012f,.019f,.03f,dim));
             }
-            else if(e.type==EventType.MouseDown && e.button==0 && CarouselArea.Contains(p))
+            float t=Mathf.SmoothStep(0,1,Mathf.Clamp01((Time.unscaledTime-opened)/.18f));
+            ui.Begin(t);
+            switch(page)
             {
-                dragging=true;
-                dragMoved=false;
-                dragOrigin=p.x;
-                dragStartIndex=selected;
-                dragStartScroll=scroll;
-                e.Use();
+                case Page.Home: Home();break;
+                case Page.Teams: Teams();break;
+                case Page.Preferences: Preferences();break;
+                case Page.Guide: Guide();break;
+                case Page.Credits: Credits();break;
+                case Page.Result: case Page.Pause: Report();break;
+                case Page.Squad: Squad(match);break;
+                case Page.Restart: case Page.Leave: Confirm();break;
             }
-            else if(e.type==EventType.MouseDrag && dragging)
-            {
-                float dx=p.x-dragOrigin;
-                dragMoved |= Mathf.Abs(dx)>=42;
-                scroll=Mathf.Clamp(dragStartScroll-dx,0f,MaxScroll);
-                int steps=Mathf.Abs(dx)<42?0:Mathf.Max(1,Mathf.RoundToInt(Mathf.Abs(dx)/TileStep));
-                Select(dragStartIndex+(dx<0?steps:-steps));
-                e.Use();
-            }
-            else if(e.type==EventType.MouseUp && e.button==0 && dragging)
-            {
-                dragging=false;
-                float dx=p.x-dragOrigin;
-                if(Mathf.Abs(dx)>=42)
-                {
-                    int steps=Mathf.Max(1,Mathf.RoundToInt(Mathf.Abs(dx)/TileStep));
-                    Select(dragStartIndex+(dx<0?steps:-steps));
-                }
-                else if(!dragMoved && CarouselArea.Contains(p))
-                {
-                    float x=p.x-CarouselArea.x+dragStartScroll;
-                    int index=Mathf.FloorToInt(x/TileStep);
-                    if(index>=0 && index<Names.Length && x-index*TileStep<TileWidth)
-                    {
-                        if(index==dragStartIndex) OpenSelected();
-                        else Select(index);
-                    }
-                }
-                e.Use();
-            }
-            if(!dragging && lastFrame!=Time.frameCount)
-            {
-                lastFrame=Time.frameCount;
-                scroll=Mathf.Lerp(scroll,TargetScroll,1f-Mathf.Exp(-14f*Time.unscaledDeltaTime));
-                if(Mathf.Abs(scroll-TargetScroll)<.5f) scroll=TargetScroll;
-            }
+            ui.End();
         }
 
-        void DrawBackdrop()
+        void Brand(float x,float y)
         {
-            Fill(new Rect(0,0,1280,720),new Color32(13,23,33,255));
-            if(playerArt!=null) GUI.DrawTexture(new Rect(796,0,484,550),playerArt,ScaleMode.ScaleAndCrop);
-            else
-            {
-                Fill(new Rect(805,0,475,540),new Color32(23,37,48,255));
-                Fill(new Rect(1080,0,6,540),Accent);
-            }
-            // Darken the lower edge for strong contrast with navigation.
-            for(int i=0;i<12;i++)
-                Fill(new Rect(796,430+i*10,484,10),new Color(0.045f,0.075f,0.11f,(i+1)/12f*.9f));
-            Fill(new Rect(0,525,1280,195),new Color32(12,22,31,255));
-            Fill(new Rect(46,29,8,57),Accent);
-            GUI.Label(new Rect(68,17,700,81),"FOOTERA",heading);
-            GUI.Label(new Rect(74,91,640,27),"T H E   B E A U T I F U L   G A M E",small);
-            GUI.Label(new Rect(1050,19,180,35),"OFFLINE  /  "+Application.version,small);
+            ui.Icon(Glyph.Mark,x+22,y+27,46,Paper);
+            ui.Text(new Rect(x+50,y-4,220,60),"FOOTERA",42,Paper,Face.Display);
         }
 
         void Home()
         {
-            DrawBackdrop();
-            Rect heroPanel=new Rect(60,139,770,369);
-            Fill(heroPanel,new Color32(30,44,56,255));
-            if(stadiumArt!=null)
-                GUI.DrawTexture(new Rect(395,141,433,365),stadiumArt,ScaleMode.ScaleAndCrop);
-            else
-                Fill(new Rect(395,141,433,365),new Color32(38,80,58,255));
-            // Fade the stadium art under the live mode headline; never bake UI into artwork.
-            for(int i=0;i<24;i++)
-                Fill(new Rect(395+i*18,141,19,365),new Color(.055f,.09f,.13f,1f-i/24f));
-            Fill(new Rect(62,141,333,365),new Color32(14,23,33,255));
-            Fill(new Rect(60,139,770,2),new Color32(123,142,154,255));
-            Fill(new Rect(60,506,770,2),new Color32(123,142,154,255));
-            Fill(new Rect(60,139,3,369),Accent);
-            GUI.Label(new Rect(87,158,665,36),Details[selected],small);
-            GUI.Label(new Rect(86,192,710,154),Headlines[selected],hero);
-            GUI.Label(new Rect(90,350,495,60),Descriptions[selected],subtitle);
-            if(selected==1 || selected==2)
-                Card(new Rect(90,426,310,59),"EM BREVE",false,false);
-            else if(Card(new Rect(90,426,310,59),selected==0?"JOGAR  >":"ABRIR  >",true))
-                OpenSelected();
-
-            if(GUI.Button(new Rect(9,553,47,100),"<",arrow)) Select(selected-1);
-            if(GUI.Button(new Rect(1224,553,47,100),">",arrow)) Select(selected+1);
-
-            GUI.BeginGroup(CarouselArea);
-            for(int i=0;i<Names.Length;i++)
+            Brand(58,27);
+            var status=new Rect(W-270,34,210,45);
+            Box(status,new Color(.028f,.038f,.053f,.74f),12);
+            Box(status,Line,12,1);
+            ui.Center(status,version,16,Paper);
+            Box(new Rect(60,108,W-120,1),Line);
+            ui.Text(new Rect(64,151,570,36),"11  ×  11      /      4 MINUTOS",18,Silver,Face.Bold);
+            ui.Text(new Rect(52,175,680,143),"PARTIDA",126,Paper,Face.Display);
+            ui.Text(new Rect(52,279,680,143),"RÁPIDA",126,Paper,Face.Display);
+            var play=new Rect(62,454,339,79);
+            if(ui.Hit(play,out float light)) next=Page.Teams;
+            play.width+=light*12;
+            Box(play,Color.Lerp(new Color32(225,231,238,255),Color.white,light),16);
+            ui.Text(new Rect(play.x+29,play.y,235,play.height),"Jogar agora",28,Ink,Face.Bold);
+            ui.Icon(Glyph.Next,play.xMax-42,play.center.y,34,Ink);
+            var tray=new Rect(60,593,713,86);
+            Panel(tray);
+            for(int i=0;i<3;i++)
             {
-                bool active=i==selected;
-                float x=i*TileStep-scroll;
-                if(x+TileWidth<0 || x>ViewWidth) continue;
-                float y=active?0:7, height=active?108:94;
-                var rect=new Rect(x,y,TileWidth,height);
-                Fill(rect,active?new Color32(239,242,235,255):new Color32(34,46,59,255));
-                Fill(new Rect(x,y,active?7:2,height),active?Accent:new Color32(83,99,113,255));
-                Fill(new Rect(x,y,TileWidth,2),active?Accent:new Color32(83,99,113,255));
-                GUI.Label(new Rect(x+15,y+15,TileWidth-25,36),Names[i],active?tileSelected:tileTitle);
-                GUI.Label(new Rect(x+15,y+53,TileWidth-25,30),Details[i],active?tileDetailSelected:tileDetail);
+                float left=i==0?68:i==1?332:553;
+                var r=new Rect(left,601,i==0?263:i==1?220:212,70);
+                if(i>0) Box(new Rect(r.x-2,617,1,38),Line);
+                if(ui.Hit(r,out float hover)) next=i==0?Page.Preferences:i==1?Page.Guide:Page.Credits;
+                Box(r,new Color(1,1,1,hover*.115f),13);
+                ui.Icon(i==0?Glyph.Sliders:i==1?Glyph.Pad:Glyph.Info,r.x+39,636-hover*2,29,Paper);
+                ui.Text(new Rect(r.x+68,601,r.width-69,70),i==0?"Configurações":i==1?"Controles":"Créditos",
+                    22,Paper,Face.Bold);
             }
-            GUI.EndGroup();
-            GUI.Label(new Rect(60,674,700,30),Application.isMobilePlatform?"Deslize para navegar  /  toque para abrir":"← →  Navegar   /   Enter  Abrir   /   Arraste com o mouse",small);
-            for(int i=0;i<Names.Length;i++)
-                Fill(new Rect(1060+i*25,685,17,5),i==selected?Accent:Panel);
         }
 
-        void QuickMatch()
+        void Header(string name)
         {
-            GUI.Label(new Rect(60,183,1160,50), "PARTIDA RÁPIDA", title);
-            Fill(new Rect(60,263,500,190), new Color32(30,80,160,255));
-            Fill(new Rect(720,263,500,190), new Color32(163,65,47,255));
-            GUI.Label(new Rect(60,263,500,190), "AZUL  •  Você", centered);
-            GUI.Label(new Rect(720,263,500,190), "CORAL  •  CPU", centered);
-            GUI.Label(new Rect(560,263,160,190), "VS", centered);
-            GUI.Label(new Rect(60,467,1160,45), "11 × 11  /  4 minutos de bola em jogo", small);
-            if(Card(new Rect(720,540,500,80), "ENTRAR EM CAMPO  >", true)) StartRequested = true;
-            Back();
+            if(ui.Button(new Rect(54,43,174,65),"Voltar",Glyph.Back)) Back();
+            ui.Text(new Rect(259,25,W-540,96),name,56,Paper,Face.Display);
+            Brand(W-262,46);
         }
 
-        void Settings()
+        void Teams()
         {
-            GUI.Label(new Rect(60,185,1160,55), "CONFIGURAÇÕES", title);
-            GUI.Label(new Rect(60,264,360,55), "Volume geral", body);
-            float next = GUI.HorizontalSlider(new Rect(440,280,560,40),volume,0,1);
-            if(Mathf.Abs(next-volume)>.0001f) { volume=next; Save(); }
-            GUI.Label(new Rect(1030,264,170,55), Mathf.RoundToInt(volume*100)+"%", body);
-            GUI.Label(new Rect(60,369,360,55), "Limite de FPS", body);
-            if(Card(new Rect(440,365,260,64), "30 FPS",fps==30)) { fps=30; Save(); }
-            if(Card(new Rect(720,365,280,64), "60 FPS",fps==60)) { fps=60; Save(); }
-            GUI.Label(new Rect(60,460,1160,55), "As preferências são salvas automaticamente.", small);
-            Back();
-        }
-
-        void Controls()
-        {
-            GUI.Label(new Rect(60,185,1160,55), "CONTROLES", title);
-            GUI.Label(new Rect(60,250,550,52), "PC", body);
-            GUI.Label(new Rect(660,250,550,52), "ANDROID", body);
-            string[] pc={"WASD / setas · Movimento","Espaço / E · Passe / Enfiada","J / R · Chute / Cruzamento","Shift / K · Correr / Desarmar","Tab · Trocar jogador"};
-            string[] phone={"Analógico · Movimento e mira","Passe / Enfiada · Toque ou arraste","Chute · Segure, mire e arraste","Correr / Desarme · Defesa","Trocar · Selecionar jogador"};
-            for(int i=0;i<pc.Length;i++)
+            Header("PARTIDA RÁPIDA");
+            ui.Center(new Rect(55,136,W-110,50),"Escolha sua equipe",26,Paper);
+            float width=(W-226)*.5f;
+            for(int i=0;i<2;i++)
             {
-                GUI.Label(new Rect(60,305+i*41,585,37),pc[i],small);
-                GUI.Label(new Rect(660,305+i*41,560,37),phone[i],small);
+                var r=new Rect(i==0?56:W-56-width,209,width,305);
+                bool selected=Kit==i;
+                if(ui.Hit(r,out float hover) && !selected)
+                {
+                    Kit=i;
+                    PlayerPrefs.SetInt(KitKey,i);
+                    PlayerPrefs.Save();
+                    LoadSquad();
+                }
+                r.y-=hover*4;
+                Panel(r);
+                if(selected) Box(r,new Color(1,1,1,.10f),20);
+                Box(r,new Color(1,1,1,selected?.85f:.2f+hover*.45f),20,selected?2:1);
+                ui.Center(new Rect(r.x,r.y+20,width,35),selected?"VOCÊ":"COMPUTADOR",17,Silver);
+                ui.Icon(i==0?Glyph.Azul:Glyph.Coral,r.center.x,r.y+127,108+hover*6,Paper);
+                ui.Center(new Rect(r.x,r.y+183,width,75),i==0?"AZUL":"CORAL",57,Paper,Face.Display);
+                ui.Center(new Rect(r.x,r.y+253,width,34),"4 – 4 – 2",18,Silver);
+                if(selected) ui.Icon(Glyph.Check,r.xMax-40,r.y+39,30,Paper);
             }
-            Back();
+            ui.Center(new Rect(W*.5f-56,310,112,90),"VS",45,Silver,Face.Display);
+            ui.Text(new Rect(60,565,620,80),"11 × 11     /     4 minutos de bola em jogo",22,Silver);
+            if(ui.Button(new Rect(W-429,565,373,80),"Entrar em campo",Glyph.Play,true)) command=Action.Start;
+        }
+
+        void SaveVolume(float value)
+        {
+            volume=AudioListener.volume=Mathf.Clamp01(value);
+            PlayerPrefs.SetFloat(VolumeKey,volume);
+        }
+
+        void Preferences()
+        {
+            Header("CONFIGURAÇÕES");
+            Panel(new Rect(56,165,W-112,408));
+            ui.Text(new Rect(98,201,340,76),"Volume geral",28,Paper,Face.Bold);
+            ui.Text(new Rect(98,268,310,38),Mathf.RoundToInt(volume*100)+"%",24,Silver);
+            float left=447,right=W-170;
+            if(ui.Button(new Rect(left,223,70,70),"−")) {SaveVolume(volume-.05f); PlayerPrefs.Save();}
+            if(ui.Button(new Rect(right,223,70,70),"+")) {SaveVolume(volume+.05f); PlayerPrefs.Save();}
+            var slider=new Rect(left+104,221,right-left-138,74);
+            var e=Event.current;
+            if(e.type==EventType.MouseDown && slider.Contains(e.mousePosition)) dragging=true;
+            if(dragging && (e.type==EventType.MouseDown || e.type==EventType.MouseDrag || e.type==EventType.MouseUp))
+            {
+                SaveVolume((e.mousePosition.x-slider.x)/slider.width);
+                if(e.type==EventType.MouseUp) { dragging=false;PlayerPrefs.Save(); }
+                e.Use();
+            }
+            float fill=slider.width*volume;
+            Box(new Rect(slider.x,255,slider.width,6),Line,3);
+            Box(new Rect(slider.x,255,fill,6),Paper,3);
+            Box(new Rect(slider.x+fill-13,245,26,26),Paper,13);
+            Box(new Rect(98,354,W-196,1),Line);
+            ui.Text(new Rect(98,394,340,76),"Limite de quadros",28,Paper,Face.Bold);
+            ui.Text(new Rect(98,460,340,34),"Quadros por segundo",20,Silver);
+            for(int i=0;i<2;i++)
+            {
+                int rate=i==0?30:60;
+                float w=(W-left-120)*.5f;
+                if(ui.Button(new Rect(left+(w+20)*i,410,w,78),i==0?"30 FPS":"60 FPS",Glyph.None,rate==fps))
+                {
+                    Application.targetFrameRate=fps=rate;
+                    PlayerPrefs.SetInt(FpsKey,rate);
+                    PlayerPrefs.Save();
+                }
+            }
+            ui.Text(new Rect(60,595,820,64),"As preferências são salvas automaticamente.",20,Silver);
+        }
+
+        static readonly string[] commands={"Movimento","Passe / Enfiada","Chute / Cruzamento","Correr / Proteger","Desarme / Troca","Chute colocado","Cavadinha","Pausa"};
+        static readonly string[] keys={"WASD ou setas","Espaço / E","J / R","Shift / L","K / Tab","L + J","Ctrl + J","Esc"};
+        static readonly string[] gestures={"Analógico","Passe / Enfiada","Chute / Arraste Passe à esquerda","Correr / Proteger","Desarme / Trocar","Arraste Chute à esquerda","Arraste Chute para cima","Toque no ícone de pausa"};
+        void Guide()
+        {
+            Header("CONTROLES");
+            Panel(new Rect(56,148,W-112,524));
+            for(int i=-1;i<commands.Length;i++)
+            {
+                float y=221+i*55;
+                if(i>=0) Box(new Rect(86,y,W-172,1),Line);
+                ui.Text(new Rect(92,y,340,54),i<0?"AÇÃO":commands[i],i<0?17:22,i<0?Silver:Paper,Face.Bold);
+                ui.Text(new Rect(W*.36f,y,265,54),i<0?"PC":keys[i],i<0?17:21,Silver,i<0?Face.Bold:Face.Book);
+                ui.Text(new Rect(W*.58f,y,W*.42f-92,54),i<0?"ANDROID":gestures[i],i<0?17:21,Silver,i<0?Face.Bold:Face.Book);
+            }
         }
 
         void Credits()
         {
-            GUI.Label(new Rect(60,185,1160,55), "CRÉDITOS", title);
-            GUI.Label(new Rect(60,270,1160,55), "Footera  /  Projeto independente", body);
-            GUI.Label(new Rect(60,335,1160,55), "Desenvolvido em Unity", small);
-            Back();
-        }
-
-        void Back()
-        {
-            if(Card(new Rect(60,540,280,80), "<  Voltar")) page=0;
-        }
-
-        public bool DrawReturnButton()
-        {
-            InitStyles();
-            var old=GUI.matrix;
-            GUI.matrix=Layout();
-            bool clicked=Card(new Rect(925,35,285,58), "Menu principal");
-            GUI.matrix=old;
-            return clicked;
+            Header("CRÉDITOS");
+            Panel(new Rect(56,185,650,368));
+            Brand(100,229);
+            ui.Text(new Rect(102,305,540,60),"Projeto independente",30,Paper,Face.Bold);
+            ui.Text(new Rect(102,375,540,45),"Desenvolvido em Unity     /     v"+Application.version,22,Silver);
+            ui.Text(new Rect(102,441,540,50),"Tipografia     Manrope e Barlow Condensed",21,Silver);
         }
     }
 }

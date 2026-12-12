@@ -71,6 +71,7 @@ namespace Footera
             ClearBoundary();
             State=Phase.Restart;
             Stage=BoundaryStage.Exit;
+            pendingShot=-1;
             Boundary=!endLine?BoundaryKind.ThrowIn:end==sign?BoundaryKind.Corner:BoundaryKind.GoalKick;
             Owner=intendedReceiver=kicker=pokedFrom=-1;
             intent=default;
@@ -88,6 +89,7 @@ namespace Footera
             }
             if(Boundary==BoundaryKind.Corner)
             {
+                report[team].Corners++;
                 Notice="Escanteio";
                 RestartSpot=new Vector2(end*(HalfLength-.68f),side*(HalfWidth-.68f));
                 PlanCorner(team,side);

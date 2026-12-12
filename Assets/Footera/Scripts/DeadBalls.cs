@@ -47,6 +47,7 @@ namespace Footera
         {
             ClearRestart();
             ResetDelivery();
+            pendingShot=-1;
             Kick=kind;
             restartTeam=team;
             if(kind==RestartType.Penalty) spot=Goal-new Vector2(RestartSign*11,0);
@@ -414,6 +415,7 @@ namespace Footera
                 KickVelocity(Bound(strike.ShotPower,.15f,1),out BallVelocity,out verticalSpeed,out bend,out dip);
                 Kick=RestartType.None;
                 Owner=intendedReceiver=-1;
+                RecordShot(p.Team);
                 BallMode=BallState.Shot;
                 kicker=taker;
                 p.ContactDirection=Unit(BallVelocity,p.Facing);

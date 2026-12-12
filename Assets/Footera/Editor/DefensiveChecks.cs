@@ -33,6 +33,7 @@ namespace Footera.Editor
                 Require(m.Owner==9 && p.Tackle.PlayedBall && m.Fouls==0,"aligned standing tackle cushions into control");
                 for(int n=0;n<5;n++) m.Step(Tick,default);
                 Require(m.Owner==9,"the same contact must not immediately reverse possession");
+                Require(m.Totals(0).Tackles==1 && m.Totals(1).Tackles==0,"one tackle for a successful poke");
 
                 m=ManualDuel(1.36f,.06f);
                 p=m.Players[9];

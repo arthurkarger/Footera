@@ -200,6 +200,7 @@ namespace Footera
             if(IndirectOffence(i,Vector2.Lerp(before,Ball,ballTime))) return true;
             Ball=Vector2.Lerp(before,Ball,ballTime);
             tackle.PlayedBall=true;
+            if(Owner>=0) report[p.Team].Tackles++;
             if(Owner>=0) LoseBalance(Players[Owner],tackle.Direction,Ball);
             p.Motion.Point=Ball;
             p.Motion.Height=Height;
