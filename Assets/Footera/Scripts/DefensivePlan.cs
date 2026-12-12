@@ -85,7 +85,14 @@ namespace Footera
                 if(help) engage+=toward*1.6f+new Vector2(0,m.Players[controlled].Position.Y>m.Ball.Y?-1.5f:1.5f);
                 else if(distance>3)
                     engage+=toward*(exposed?1.95f:.86f);
-                else engage=m.Ball+runner.Velocity*.07f+toward*.48f;
+                else
+                {
+                    // Contain a carrier moving sideways instead of lunging into the previous touch.
+                    var approach=Unit(m.Ball-defender.Position,defender.Facing);
+                    float closing=Vector2.Dot(defender.Velocity-runner.Velocity,approach);
+                    bool shield=runner.Dribble.Shield>.35f;
+                    engage=m.Ball+Limit(runner.Velocity*.11f,.8f)+toward*(shield || closing>4?.90f:.48f);
+                }
             }
             if(press<0) { Presser[team]=-1;return; }
             Presser[team]=press;
@@ -128,6 +135,10 @@ namespace Footera
                 var projected=q.Position+Limit(q.Velocity*.25f,1.8f);
                 var inside=Unit(goal-projected,new Vector2(-sign,0));
                 var spot=projected+inside*(box?1.1f:1.65f);
+                // Deny a direct pass to a stationary outlet while staying goal-side.
+                var passLine=Unit(m.Ball-projected,inside);
+                if(!box && Vector2.Dot(passLine,inside)>.15f)
+                    spot+=passLine*.55f;
                 int marker=BestFit(m,team,spot,Role.Mark,rival);
                 if(marker<0) break;
                 bool track=Vector2.Dot(q.Velocity,inside)>2 || (projected.X-m.Ball.X)*sign<0 || box;
