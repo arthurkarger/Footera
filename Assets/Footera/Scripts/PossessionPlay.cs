@@ -127,7 +127,9 @@ namespace Footera
                 if(plan.Pick.Action!=best.Action || plan.Pick.To!=best.To)
                 {
                     bool firstLook=best.Action==Play.Shoot || (best.To==returnPlayer && clock<returnUntil);
-                    float settle=keeper?.55f:firstLook?.28f:urgent?.39f:.47f;
+                    bool breakaway=keeper && best.To>=0 && Phases[p.Team]==TeamPhase.Counter &&
+                        observedVelocity[best.To].X*p.Attack>2 && (observedPosition[best.To].X-p.Position.X)*p.Attack>10;
+                    float settle=keeper?(breakaway?.42f:.55f):firstLook?.28f:urgent?.39f:.47f;
                     float prepare=best.Action==Play.Shoot?.07f:best.Action==Play.Loft?.15f:.095f;
                     plan.Ready=Math.Max(settle,age+prepare);
                 }
@@ -153,6 +155,7 @@ namespace Footera
             int to=choice.To;
             if(choice.Action==Play.Carry) return;
             var p=m.Players[id];
+            if(p.Slot==0 && (p.KeeperRecovery>.05f || p.Jump.Active)) return;
             if(to>=0 && (m.Players[to].SentOff || m.Players[to].Fallen>0 ||
                 m.Players[to].Position.X*p.Attack>m.OnsideDepth(p)))
             {
@@ -348,7 +351,16 @@ namespace Footera
                 if(j==m.LastPasser && age<1.4f) benefit+=wall && gain>1?2.8f:-2.3f;
                 if(j==lastOutlet[team] && clock-lastRelease[team]<3.5f) benefit-=1.65f;
                 if(!keeper && pressure>3 && age<.85f && !wall && !counter) benefit-=2;
-                if(keeper) benefit+=distance<24 && control>3 && clear>1.7f?3.2f:0;
+                float runBonus=0;
+                if(keeper)
+                {
+                    bool central=point.X*sign< -27 && Math.Abs(point.Y)<12;
+                    bool free=control>3 && clear>1.7f;
+                    if(counter && gain>10 && control>3)
+                        runBonus=Bound(observedVelocity[j].X*sign-.8f,0,4);
+                    if(central && !free) benefit-=6;
+                    if(free) benefit+=(distance<24?3.2f:0)+runBonus;
+                }
                 float pass=2.1f+Math.Min(3,clear)*1.3f+Bound(control,-2,5)*.64f+field+
                     benefit-Math.Abs(distance-14)*.105f;
                 if(clear<.95f || control<1.2f) pass-=keeper?10:5;
@@ -379,7 +391,13 @@ namespace Footera
                     if(across && gain> -5 && control>3 && localCount[1-team]>=3)
                         loft+=pressure<3?3.6f:1.5f;
                     if(!keeper && distance>35) loft-=(distance-35)*.18f;
-                    if(keeper && (pressure<3 || gain>28)) loft+=2.2f;
+                    if(keeper)
+                    {
+                        // A loft bypasses the first line but takes longer to arrive.
+                        float room=control-distance*.05f;
+                        loft+=runBonus+(pressure<3 || gain>28?2.2f:0);
+                        if(room<1.4f || gain<6) loft-=6;
+                    }
                     if(!keeper && (!across || gain<1)) loft-=2.5f;
                     Offer(ref best,Play.Loft,j,aim,loft);
                 }

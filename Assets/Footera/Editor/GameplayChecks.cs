@@ -867,6 +867,7 @@ namespace Footera.Editor
             CheckAttackingChoices();
             CheckContextualPlay();
             CheckKeeperInitiative();
+            CheckKeeperContacts();
             CheckCorners();
             CheckBoundaries();
             CheckAirContacts();

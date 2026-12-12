@@ -74,9 +74,8 @@ namespace Footera
             if(p.Jump.Active || p.Jump.Landing>0 || p.Tackle.Active ||
                 p.KeeperRecovery>0 || FlightTime<.13f || dropTime<.16f || dropTime>.40f ||
                 (kicker==id && reclaimDelay>0)) return;
-            bool keeper=p.Slot==0 && InKeeperArea(p,drop) && LastTouch!=p.Team;
-            if(BallMode==BallState.Shot && (!keeper || Math.Abs(drop.Y)>GoalHalf+.4f || p.KeeperCommitted)) return;
-            if(keeper && (FlightTime<MatchTuning.Reaction || p.KeeperDiveLeft>0 || Vector2.DistanceSquared(p.Position,drop)>5)) return;
+            // Keepers time their own take-off from the observed flight and race to the ball.
+            if(BallMode==BallState.Shot || p.Slot==0 && LastTouch!=p.Team) return;
             if(intendedReceiver==id && !Crossing && intent.Type==KickType.None) return;
             float error=Vector2.Distance(drop,p.Position+p.Velocity*dropTime);
             if(error>1.42f || Vector2.Distance(p.Position,drop)>dropTime*MatchTuning.Sprint+.45f) return;
@@ -113,23 +112,13 @@ namespace Footera
             return entry<=Math.Min(exit,Math.Max(first,last));
         }
 
-        bool AerialTouch(int id,float height,bool hands)
+        bool AerialTouch(int id,float height)
         {
             var p=Players[id];
             if(BallMode==BallState.Shot || height<.53f) return false;
             float relative=height-p.Jump.Height;
             float speed=BallVelocity.Length();
             bool pressured=Vector2.DistanceSquared(Players[Nearest(1-p.Team,Ball)].Position,Ball)<3.24f;
-            if(hands)
-            {
-                if(!pressured && speed<17 && Math.Abs(verticalSpeed)<7) return false;
-                var safe=Unit(new Vector2(p.Attack,Ball.Y>=0?.85f:-.85f),p.Facing);
-                if(BoxSpace(p.Team,Ball+safe*6)<2) safe.Y=-safe.Y;
-                p.KeeperRecovery=.47f;
-                p.SavePose=.33f;
-                ReleaseAerial(id,MotionKind.Punch,safe*Bound(speed*.67f,10,17),4.2f);
-                return true;
-            }
             if(p.Slot==0 || FlightTime<.11f) return false;
             bool request=intent.Type!=KickType.None && intent.Player==id;
             bool defending=p.Team!=LastTouch && p.Attack*p.Position.X< -17;

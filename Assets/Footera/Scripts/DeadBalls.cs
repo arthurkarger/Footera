@@ -32,6 +32,7 @@ namespace Footera
 
         void ClearRestart()
         {
+            Array.Clear(Keepers,0,Keepers.Length);
             Kick=RestartType.None;
             exemptPasser=indirectKicker=restartKicker=penaltyKeeper=-1;
             fromThrow=false;
@@ -376,14 +377,22 @@ namespace Footera
 
         void StartPenaltyDive(Footballer keeper)
         {
+            // Use the same swept contacts as open play, with a fixed target
+            // chosen by the penalty input. Never retarget after commitment.
+            ref var pose=ref Keepers[keeper.Team];
+            pose.Reaction=MatchTuning.Reaction;
             if(Math.Abs(diveInput.X)<.24f) return;
             keeper.KeeperCommitted=true;
             keeper.KeeperDiveDirection=Right*Math.Sign(diveInput.X);
             keeper.KeeperDiveLeft=.54f;
             keeper.KeeperRecovery=.92f;
             keeper.SavePose=keeper.KeeperDiveLeft;
-            keeper.Motion.Mark(MotionKind.Dive,keeper.Position+keeper.KeeperDiveDirection*2.6f,
-                Bound(1+diveInput.Y,.3f,1.8f));
+            pose.DiveSpan=keeper.KeeperDiveLeft;
+            pose.Tracking=true;
+            pose.Technique=KeeperSave.Dive;
+            pose.Aim=keeper.Position+keeper.KeeperDiveDirection*2.6f;
+            pose.AimHeight=Bound(1+diveInput.Y,.3f,1.8f);
+            keeper.Motion.Mark(MotionKind.Dive,pose.Aim,pose.AimHeight);
         }
     }
 }

@@ -247,9 +247,18 @@ namespace Footera
                 kind==KickType.Cross || kind==KickType.Shot;
             int id=boundaryTaker;
             var aim=Unit(input.Move,restartFacing);
-            int target=cpu?OutletTarget(aim,false):-1;
-            if(cpu && Vector2.DistanceSquared(Players[Nearest(0,Players[target].Position)].Position,Players[target].Position)<9)
-            { high=true;target=-1; }
+            int target=-1;
+            if(cpu)
+            {
+                target=OutletTarget(aim,false);
+                int team=Players[id].Team;
+                var receiver=Players[target].Position;
+                if(BoxSpace(team,receiver)<3 || !ClearLane(team,receiver))
+                {
+                    high=true;
+                    target=brain.LoftReceiver(this,id,aim,false,0);
+                }
+            }
             BeginRelease();
             ReleasePass(id,aim,kind==KickType.Through || kind==KickType.ThroughLoft,high,target,input.ShotPower,kind);
         }
@@ -445,6 +454,8 @@ namespace Footera
                 if(distance>(longer?27:20) && Boundary==BoundaryKind.ThrowIn) continue;
                 float score=Vector2.Dot(aim,Unit(delta,aim))*9+
                     Math.Min(4,BoxSpace(team,p.Position))-Math.Abs(distance-(longer?18:9))*.36f;
+                if(Boundary==BoundaryKind.GoalKick && distance<29 && ClearLane(team,p.Position) &&
+                    BoxSpace(team,p.Position)>3) score+=9;
                 if(score>best){best=score;choice=i;}
             }
             return choice;
