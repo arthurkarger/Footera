@@ -45,6 +45,37 @@ namespace Footera
 
         enum Play { Carry, Shoot, Pass, Through, Loft, Cross, LowCross }
 
+        // Shared by both sides. Score the reachable next touch, not a distant empty point.
+        static float CarryClearance(MatchModel m,Footballer p,Vector2 direction,float distance)
+        {
+            float clear=6;
+            var end=ClampField(p.Position+direction*distance,1);
+            var segment=end-p.Position;
+            float len=segment.LengthSquared();
+            if(len<.1f) return 0;
+            for(int j=(1-p.Team)*11+1;j<(2-p.Team)*11;j++)
+            {
+                var q=m.Players[j];
+                if(q.SentOff || q.Fallen>0) continue;
+                var observed=q.Position+Limit(q.Velocity*.18f,1.2f);
+                float t=Vector2.Dot(observed-p.Position,segment)/len;
+                if(t<-.10f || t>1.18f) continue;
+                clear=Math.Min(clear,Vector2.Distance(observed,p.Position+segment*Bound(t,0,1)));
+            }
+            return clear;
+        }
+
+        static bool WideRole(Footballer p) => p.Slot==5 || p.Slot==8;
+        static float CarryBias(Footballer p) => WideRole(p)?1.15f:p.Slot>=9?.65f:p.Slot<=4?-.85f:0;
+        internal bool ProtectCarry(MatchModel m,int id)
+        {
+            var p=m.Players[id];
+            if(p.Slot==0) return false;
+            var direction=Unit(Target[id]-p.Position,p.Facing);
+            return Space(m,p.Team,p.Position)<2.25f &&
+                (CarryClearance(m,p,direction,3)<1.4f || Vector2.Dot(direction,p.Facing)<.4f);
+        }
+
         public void PlayBall(MatchModel m, int id, float held)
         {
             var p=m.Players[id];
@@ -60,24 +91,35 @@ namespace Footera
             float left=Math.Min(3,Lane(m,p.Team,m.Ball,leftPost))+.44f*keeper.Position.Y;
             float right=Math.Min(3,Lane(m,p.Team,m.Ball,rightPost))-.44f*keeper.Position.Y;
             float shotLane=Math.Max(left,right);
-            float best=2.0f+Math.Min(5,Space(m,p.Team,Target[id]))*.42f+
-                Math.Min(4,pressure)*.24f-held*.65f;
+            var carryDirection=Unit(Target[id]-p.Position,forward);
+            float route=CarryClearance(m,p,carryDirection,4.5f);
+            float progress=Vector2.Dot(carryDirection,forward);
+            float best=3.7f+Math.Min(4,route)*1.15f+Math.Min(5,pressure)*.48f+
+                progress*1.25f+CarryBias(p);
+            // Possession is valuable: no artificial deadline to release a safe ball.
+            if(held<.8f && pressure>2.3f) best+=1.1f;
+            if(pressure<2.0f && route<1.2f) best-=3.0f;
+            if(p.Slot==0) best=-5;
+            else if(held<.22f) return;
             var action=Play.Carry;
             int chosen=-1;
             float limit=m.OnsideDepth(p);
             bool counter=Phases[p.Team]==TeamPhase.Counter;
             bool spare=localCount[p.Team]>localCount[1-p.Team];
-            if(pressure>3 && Lane(m,p.Team,p.Position,Target[id])>2)
-                best+=counter?3.8f:2.4f;
+            if(pressure>3 && route>2.2f && progress>.35f)
+                best+=counter?2.6f:2.0f;
+            if(range<15 && angle>.65f && shotLane>1.1f) best-=2.0f;
             Vector2 aim=forward;
             float power=.65f;
             bool low=false,finesse=false;
             if(p.Slot!=0 && range<29)
             {
-                float score=9-range*.27f+angle*2+Math.Min(3,shotLane)*.9f+
-                    Math.Min(4,pressure)*.32f;
-                if(range<12)score+=2;
-                if(angle<.42f)score-=3;
+                float score=10-range*.29f+angle*2.7f+Bound(shotLane,0,3)*1.1f+
+                    Math.Min(4,pressure)*.32f+(p.Slot>=9?.85f:0);
+                if(range<15)score+=3.1f;
+                if(angle<.42f)score-=4;
+                if(shotLane<.7f)score-=4;
+                if(Vector2.Dot(p.Facing,forward)<-.35f)score-=2;
                 if(score>best)
                 {
                     aim=new Vector2(p.Attack,left>=right?-.9f:.9f);
@@ -100,15 +142,18 @@ namespace Footera
                 float advance=Vector2.Dot(delta,forward);
                 float score=1.4f+Math.Min(3.5f,clear)*1.2f+Math.Min(6,space)*.55f+
                     Bound(advance,-15,22)*.11f-Math.Abs(distance-14)*.09f;
-                if(clear<.85f)score-=3.6f;
-                if(pressure<2.5f && distance<18)score+=1.4f;
+                if(clear<.85f)score-=4.2f;
+                if(space<1.4f)score-=2.3f;
+                if(pressure<2.5f && distance<18)score+=2.2f;
                 if(advance<0 && pressure<2)score+=1.15f;
-                if(j==m.LastPasser && held<1.25f)
-                    score+=advance>1 && clear>1.2f && Roles[j]==Role.Return?2.6f:-1.5f;
+                if(pressure>3 && advance<4 && p.Slot>4)score-=1.8f;
+                if(p.Slot==6 || p.Slot==7) score+=advance>4 && clear>1.3f?.65f:0;
+                if(j==m.LastPasser && held<1.45f)
+                    score+=advance>4 && clear>1.4f && Roles[j]==Role.Return?2.3f:-2.4f;
                 if(counter && advance>5 && clear>1) score+=spare?1.9f:.95f;
                 if(Roles[j]==Role.Overlap && clear>1.2f) score+=1.25f;
                 if(p.Slot==0)score+=3;
-                if(held>2.2f)score+=1.5f;
+                if(held>2.2f && pressure<2.5f)score+=.8f;
                 if(score>best){best=score;action=Play.Pass;chosen=j;aim=Unit(delta,forward);}
                 if(advance>5 && distance>9 && distance<31)
                 {
@@ -119,6 +164,7 @@ namespace Footera
                         Math.Min(3,clear)*.65f-1.4f;
                     if(Vector2.Dot(mate.Velocity,forward)>2)runScore+=1.35f;
                     if(Roles[j]==Role.Run)runScore+=.75f;
+                    if(Vector2.Dot(mate.Velocity,forward)<1 && Roles[j]!=Role.Run)runScore-=2.3f;
                     if(runLane<1)runScore-=3;
                     if(runScore>best){best=runScore;action=Play.Through;chosen=j;aim=Unit(runPoint-m.Ball,forward);}
                 }
@@ -144,7 +190,7 @@ namespace Footera
             if((action==Play.Cross || action==Play.LowCross) && m.Cross(id,aim,power,action==Play.LowCross,chosen:chosen)) return;
             if(action==Play.Shoot)m.Shoot(id,aim,power,low,finesse);
             else if(action!=Play.Carry)m.ReleasePass(id,aim,action==Play.Through,action==Play.Loft,chosen);
-            else if(held>3.2f || p.Slot==0)m.Pass(id,forward,loft:p.Slot==0);
+            else if(p.Slot==0 && held>1.3f)m.Pass(id,forward,loft:true);
         }
     }
 }
