@@ -182,9 +182,28 @@ namespace Footera
             return obj.transform;
         }
 
-        public void UpdateNets(MatchModel match, float dt)
+        // Only one ball can be in a goal. Run the solver on match ticks, then
+        // interpolate its two snapshots in lockstep with the displayed ball.
+        readonly NetCloth cloth=new NetCloth();
+        GoalNet activeNet;
+
+        public void StepNet(MatchModel match,float tick)
         {
-            foreach(var net in nets) net.Update(match, dt);
+            if(match.State!=Phase.Celebrating) return;
+            cloth.Step(match.GoalPosition,tick);
+            if(cloth.Moving) activeNet=nets[match.Ball.X>0?0:1];
+        }
+
+        public void PresentNet(MatchModel match,float alpha)
+        {
+            if(activeNet==null) return;
+            if(match.State!=Phase.Celebrating || !cloth.Moving)
+            {
+                if(cloth.Moving) cloth.Reset();
+                activeNet.Draw(cloth,1);
+                activeNet=null;
+            }
+            else activeNet.Draw(cloth,alpha);
         }
 
         public void Dispose()
@@ -193,55 +212,21 @@ namespace Footera
             foreach(var mesh in owned) Object.Destroy(mesh);
         }
 
-        // Four connected panels, fixed at the posts and ground, with a damped
-        // travelling displacement wave. One dynamic mesh per goal; no cloth solver,
-        // colliders, rigidbodies, or per-frame managed allocations.
         sealed class GoalNet
         {
             readonly int sign;
             readonly Mesh mesh;
-            readonly Vector3[] rest, current;
-            readonly int[] edgeA, edgeB;
-            readonly float[] anchor;
+            readonly Vector3[] current=new Vector3[NetCloth.Rest.Length];
+            readonly int[] edgeA=NetCloth.A,edgeB=NetCloth.B;
             readonly Vector3[] renderVertices;
             readonly GameObject obj;
-            uint sequence;
-            float age = 10, strength;
-            Vector3 point, normal;
-            bool moving;
 
             public GoalNet(int sign, Transform parent, Material material, bool linear)
             {
                 this.sign = sign;
-                var nodes = new List<Vector3>();
-                var weights = new List<float>();
-                var a = new List<int>();
-                var b = new List<int>();
-                float front = sign * MatchModel.HalfLength, back = sign * (MatchModel.HalfLength + MatchModel.GoalDepth);
-                float w = MatchModel.GoalHalf, h = MatchModel.GoalHeight;
-                void Edge(int i, int j) { a.Add(i); b.Add(j); }
-                void Panel(Vector3 origin, Vector3 u, Vector3 v, int cols, int rows, bool frontFixed)
-                {
-                    int start = nodes.Count;
-                    for(int j=0;j<=rows;j++)
-                    for(int i=0;i<=cols;i++)
-                    {
-                        float x=i/(float)cols, y=j/(float)rows;
-                        nodes.Add(origin+u*x+v*y);
-                        // Keep outside supports anchored, with soft edges near the frame.
-                        float pin=Mathf.Sin(Mathf.PI*x)*Mathf.Sin(Mathf.PI*y);
-                        weights.Add(Mathf.Pow(Mathf.Max(0,pin),.48f));
-                        int index=start+j*(cols+1)+i;
-                        if(i>0) Edge(index-1,index);
-                        if(j>0) Edge(index-cols-1,index);
-                    }
-                }
-                Panel(new Vector3(back,0,-w),new Vector3(0,0,2*w),new Vector3(0,h,0),24,8,false);
-                Panel(new Vector3(front,0,-w),new Vector3(back-front,0,0),new Vector3(0,h,0),7,8,true);
-                Panel(new Vector3(front,0,w),new Vector3(back-front,0,0),new Vector3(0,h,0),7,8,true);
-                Panel(new Vector3(front,h,-w),new Vector3(back-front,0,0),new Vector3(0,0,2*w),7,24,true);
-                rest=nodes.ToArray(); current=new Vector3[rest.Length]; anchor=weights.ToArray();
-                edgeA=a.ToArray(); edgeB=b.ToArray();
+                float front=sign*MatchModel.HalfLength,back=front+sign*MatchModel.GoalDepth;
+                float h=MatchModel.GoalHeight;
+                for(int i=0;i<current.Length;i++) current[i]=World(NetCloth.Rest[i]);
                 renderVertices=new Vector3[edgeA.Length*8];
                 var colors=new Color32[renderVertices.Length];
                 var triangles=new int[edgeA.Length*24];
@@ -258,7 +243,6 @@ namespace Footera
                 }
                 mesh=new Mesh {name="Rede elástica"};
                 mesh.MarkDynamic();
-                System.Array.Copy(rest,current,rest.Length);
                 BuildVertices();
                 mesh.vertices=renderVertices; mesh.colors32=colors; mesh.triangles=triangles;
                 mesh.RecalculateNormals();
@@ -289,43 +273,14 @@ namespace Footera
                 }
             }
 
-            public void Update(MatchModel match,float dt)
+            Vector3 World(System.Numerics.Vector3 p) =>
+                new Vector3(sign*(MatchModel.HalfLength+p.X),p.Y,p.Z);
+
+            public void Draw(NetCloth cloth,float alpha)
             {
-                if(sequence!=match.NetImpactSequence)
-                {
-                    sequence=match.NetImpactSequence;
-                    var p=match.NetImpactPoint;
-                    if(p.X*sign>0)
-                    {
-                        point=new Vector3(p.X,p.Y,p.Z);
-                        var n=match.NetImpactNormal;
-                        normal=new Vector3(n.X,n.Y,n.Z);
-                        strength=match.NetImpactStrength;
-                        age=match.NetImpactAge;
-                        moving=true;
-                    }
-                }
-                if(!moving) return;
-                age+=Mathf.Min(dt,.1f);
-                if(age>=1.45f || match.State!=Phase.Celebrating)
-                {
-                    System.Array.Copy(rest,current,rest.Length);
-                    moving=false;
-                }
-                else
-                {
-                    for(int i=0;i<rest.Length;i++)
-                    {
-                        float distance=Vector3.Distance(rest[i],point);
-                        float t=age-distance*.055f;
-                        float wave=t<=0?0:Mathf.Sin(t*20f)*Mathf.Exp(-t*5f);
-                        float falloff=Mathf.Exp(-distance*distance/3.8f);
-                        float displacement=wave*falloff*anchor[i]*(.14f+strength*1.05f);
-                        current[i]=rest[i]+normal*displacement;
-                    }
-                }
+                for(int i=0;i<current.Length;i++) current[i]=World(cloth.Sample(i,alpha));
                 BuildVertices();
-                mesh.vertices=renderVertices;
+                mesh.SetVertices(renderVertices,0,renderVertices.Length,MeshUpdateFlags.DontRecalculateBounds);
             }
 
             public void Dispose() { Object.Destroy(mesh); Object.Destroy(obj); }

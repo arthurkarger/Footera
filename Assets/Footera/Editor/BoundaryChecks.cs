@@ -95,8 +95,36 @@ namespace Footera.Editor
                 "smooth return to play with no duplicate whistle");
         }
 
+        static float CheckNetReturn(int end,float speed,float height)
+        {
+            var m=Fixture(Vector2.Zero,Vector2.Zero);
+            m.Owner=-1;
+            m.LastTouch=end>0?0:1;
+            m.Ball=new Vector2(end*(MatchModel.HalfLength-.05f),0);
+            m.BallVelocity=new Vector2(end*speed,0);
+            m.Height=height;
+            for(int i=0;i<3 && m.State==Phase.Playing;i++) m.Step(Tick,default);
+            Require(m.State==Phase.Celebrating && m.NetImpactSequence==0,"line crossing precedes net contact");
+            const float contact=MatchModel.HalfLength+MatchModel.GoalDepth-MatchModel.BallRadius;
+            float peak=0;
+            for(int i=0;i<100;i++)
+            {
+                m.Step(Tick,default);
+                float stretch=m.Ball.X*end-contact;
+                if(stretch>0) Require(m.NetImpactSequence==1,"one impact during compression");
+                peak=Math.Max(peak,stretch);
+            }
+            Require(peak>.1f && peak<1.4f && m.NetImpactSequence==1 && m.NetImpactNormal.X*end>.99f &&
+                m.Ball.X*end<contact && m.Ball.X*end>MatchModel.HalfLength &&
+                m.Goals[0]+m.Goals[1]==1,"net yields and returns the ball inside the goal");
+            return peak;
+        }
+
         static void CheckGoalLine(int end)
         {
+            float hard=CheckNetReturn(end,30,1.27f);
+            Require(hard>CheckNetReturn(end,14,1.27f)+.35f && hard>CheckNetReturn(end,30,MatchModel.BallRadius),
+                "net yields more to a stronger shot away from the anchors");
             foreach(float h in new[]{MatchModel.BallRadius,MatchModel.GoalHeight,3.5f})
             {
                 var m=Fixture(Vector2.Zero,Vector2.Zero);

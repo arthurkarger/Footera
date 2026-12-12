@@ -119,7 +119,6 @@ namespace Footera
             cameraOffset=BroadcastOffset;
             broadcast.fieldOfView=BroadcastFov;
             Capture();
-            art.UpdateNets(match,0);
             Present(0);
         }
 
@@ -155,6 +154,7 @@ namespace Footera
             {
                 Capture();
                 match.Step(Tick,previousState==Phase.Playing || match.SettingUp?pending:new Commands());
+                art.StepNet(match,Tick);
                 audio.Observe(match,Tick);
                 if(previousState!=match.State && match.State==Phase.Restart && !match.SettingUp)
                 {
@@ -170,7 +170,6 @@ namespace Footera
                 pending=new Commands {Contact=input.Contact,Move=input.Move,Sprint=input.Sprint,Protect=input.Protect,Pressure=input.Pressure,TouchAssist=input.TouchAssist};
                 accumulated-=Tick;
             }
-            art.UpdateNets(match,Time.deltaTime);
             Present(Time.deltaTime);
             audio.UpdateMix(match,Time.unscaledDeltaTime);
             if(match.State==Phase.Finished) OpenMenu();
@@ -187,6 +186,7 @@ namespace Footera
         void Present(float dt)
         {
             float alpha=dt<=0?1:Mathf.Clamp01(accumulated/Tick);
+            art.PresentNet(match,alpha);
             var ballTarget=World(V2.Lerp(previousBall,match.Ball,alpha),Mathf.Lerp(previousHeight,match.Height,alpha));
             for(int i=0;i<players.Length;i++)
             {
