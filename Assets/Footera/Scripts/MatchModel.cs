@@ -237,6 +237,7 @@ namespace Footera
             bool manualDefense=!Attacking && (manualLeft>0 || selectLock>0 || penaltyKeeper==0 || AerialChance);
             int manualId=Attacking || manualDefense ? Selected : -1;
             brain.Plan(this, dt,manualDefense?Selected:-1);
+            if(Owner>=0 && Owner!=manualId) protecting=brain.ProtectCarry(this,Owner);
             if (!Attacking && !HighBall && input.Tackle && Players[Selected].Slot!=0 && Players[Selected].Tackle.Recovery<=0)
             {
                 var defender=Players[Selected];
@@ -370,9 +371,9 @@ namespace Footera
                 UpdateCarry(marker,aim,dt);
                 if(CollectExposedBall()) return;
                 int carrier = Owner;
-                if (Players[carrier].Team != 0 && possessionTime >= nextDecision && Height<.52f)
+                if (carrier!=manualId && possessionTime >= nextDecision && Height<.52f)
                 {
-                    nextDecision = possessionTime + MatchTuning.TacticalInterval;
+                    nextDecision = possessionTime + .23f + (Players[carrier].Slot%3)*.025f;
                     brain.PlayBall(this, carrier, possessionTime);
                 }
                 if(Owner>=0 && Height<.6f && challenger>=0 && challenger!=manualId)
@@ -906,7 +907,7 @@ namespace Footera
                 selectLock=autoSwitchDelay=0;
             }
             possessionTime = verticalSpeed = 0;
-            nextDecision = .30f;
+            nextDecision = p.Slot==0?.48f:.36f;
             Height = BallRadius;
             receiveIntent=exit;
             // Absorb glancing contacts more than a pass running straight into the feet.
