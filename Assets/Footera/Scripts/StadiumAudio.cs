@@ -11,6 +11,8 @@ namespace Footera
         readonly AudioClip crowd, cheer, gasp, whistle, fullTime, net, post, bounce, step;
         readonly AudioClip[] taps=new AudioClip[3], kicks=new AudioClip[3], shots=new AudioClip[3];
         readonly AudioClip[] recordedPass=new AudioClip[2], recordedShot=new AudioClip[2], recordedReceive=new AudioClip[2], recordedBounce=new AudioClip[2], recordedPost=new AudioClip[2];
+        readonly AudioClip[] recordedSave=new AudioClip[2];
+        readonly AudioClip recordedCheer, recordedGasp, recordedWhistle;
         readonly uint[] motion=new uint[22];
         readonly System.Random variation=new System.Random(8701);
         Phase phase;
@@ -40,6 +42,9 @@ namespace Footera
                 gasp=MakeCrowd("Torcida · oportunidade",2.0f,123,false,true);
             }
             else { cheer=null;gasp=null; }
+            recordedCheer=Resources.Load<AudioClip>("Audio/GoalCheer");
+            recordedGasp=Resources.Load<AudioClip>("Audio/CrowdGasp");
+            recordedWhistle=Resources.Load<AudioClip>("Audio/Whistle");
             whistle=MakeWhistle(false);
             fullTime=MakeWhistle(true);
             net=MakeNetSound();
@@ -57,6 +62,7 @@ namespace Footera
             LoadPair(recordedReceive,"Receive");
             LoadPair(recordedBounce,"Bounce");
             LoadPair(recordedPost,"Post");
+            LoadPair(recordedSave,"Save");
             ambience.clip=crowd;
             ambience.loop=true;
             ambience.volume=recordedCrowd?.48f:.18f;
@@ -80,6 +86,7 @@ namespace Footera
         public void Reset(MatchModel m)
         {
             phase=m.State;
+            whistles=m.Whistles;
             score=m.Goals[0]+m.Goals[1];
             postSequence=m.PostSoundSequence;
             bounceSequence=m.BounceSoundSequence;
@@ -111,9 +118,19 @@ namespace Footera
         void React(AudioClip clip,float volume,float energy)
         {
             excitement=Mathf.Max(excitement,energy);
-            if(recordedCrowd || clip==null || reactionCooldown>0)return;
+            if(clip==null || reactionCooldown>0 || reactions.isPlaying)return;
             reactions.PlayOneShot(clip,volume);
-            reactionCooldown=.8f;
+            reactionCooldown=Mathf.Max(.8f,clip.length+.15f);
+        }
+
+        void Chance(float volume,float energy)
+        {
+            React(recordedGasp!=null?recordedGasp:gasp,volume,energy);
+        }
+
+        void Blow(float volume)
+        {
+            referee.PlayOneShot(recordedWhistle!=null?recordedWhistle:whistle,volume);
         }
 
         public void Observe(MatchModel m,float dt)
@@ -127,20 +144,16 @@ namespace Footera
             {
                 reactionCooldown=0;
                 reactions.Stop();
-                React(cheer,.78f,1);
-                referee.PlayOneShot(whistle,.47f);
+                React(recordedCheer!=null?recordedCheer:cheer,.78f,1);
             }
-            if(whistles!=m.Whistles)
-            {
-                whistles=m.Whistles;
-                referee.PlayOneShot(whistle,m.Ready?.51f:.76f);
-            }
-            if(phase!=m.State)
-            {
-                if(m.State==Phase.Finished)referee.PlayOneShot(fullTime,.65f);
-                else if(m.State==Phase.Playing)referee.PlayOneShot(whistle,.57f);
-                phase=m.State;
-            }
+            bool whistleEvent=whistles!=m.Whistles;
+            bool finished=phase!=m.State && m.State==Phase.Finished;
+            bool started=phase!=m.State && m.State==Phase.Playing;
+            whistles=m.Whistles;
+            if(finished)referee.PlayOneShot(fullTime,.65f);
+            else if(whistleEvent || goal || started)
+                Blow(whistleEvent?(m.Ready?.51f:.76f):goal?.47f:.57f);
+            phase=m.State;
             if(m.NetImpactSequence!=netSequence)
             {
                 netSequence=m.NetImpactSequence;
@@ -150,7 +163,7 @@ namespace Footera
             {
                 postSequence=m.PostSoundSequence;
                 Effect(RecordedOr(recordedPost,post),.70f);
-                React(gasp,.50f,.85f);
+                Chance(.50f,.85f);
             }
             if(m.BounceSoundSequence!=bounceSequence)
             {
@@ -194,20 +207,24 @@ namespace Footera
                     case MotionKind.Volley:
                     case MotionKind.FirstShot:
                         Effect(RecordedOr(recordedShot,Pick(shots)),.76f,pan);
-                        if(Math.Abs(m.Ball.X)>25)React(gasp,.34f,.62f);
+                        if(Math.Abs(m.Ball.X)>25)
+                        {
+                            excitement=Mathf.Max(excitement,.62f);
+                            if(recordedGasp==null)Chance(.34f,.62f);
+                        }
                         break;
                     case MotionKind.Punch:
                     case MotionKind.Parry:
                     case MotionKind.Catch:
                     case MotionKind.Block:
-                        Effect(Pick(kicks),.43f,pan);
-                        if(Math.Abs(m.Ball.X)>32)React(gasp,.42f,.72f);
+                        Effect(RecordedOr(recordedSave,Pick(kicks)),.54f,pan);
+                        if(Math.Abs(m.Ball.X)>32)Chance(.42f,.72f);
                         break;
                     case MotionKind.Fall:
                     case MotionKind.Bump:
                         Effect(bounce,.24f,pan);break;
                     case MotionKind.Miss:
-                        if(Math.Abs(action.Point.X)>30)React(gasp,.46f,.72f);
+                        if(Math.Abs(action.Point.X)>30)Chance(.46f,.72f);
                         break;
                 }
             }
@@ -252,7 +269,9 @@ namespace Footera
             float attack=Mathf.Clamp01((Math.Abs(m.Ball.X)-22)/28f);
             float danger=m.State==Phase.Playing?attack*(Math.Abs(m.Ball.Y)<19?1:.55f):0;
             float target=recordedCrowd?(.48f+danger*.20f+excitement*.24f):(.18f+danger*.15f+excitement*.20f);
-            ambience.volume=Mathf.Lerp(ambience.volume,target,1-Mathf.Exp(-2.2f*dt));
+            // Keep the continuous stadium bed underneath recorded reactions.
+            if(reactions.isPlaying)target*=.62f;
+            ambience.volume=Mathf.Lerp(ambience.volume,target,1-Mathf.Exp(-3.4f*dt));
         }
 
         static float Noise(ref uint state)
@@ -387,8 +406,10 @@ namespace Footera
             foreach(var clip in new[]{cheer,gasp,whistle,fullTime,net,post,bounce,step})
                 if(clip!=null) UnityEngine.Object.Destroy(clip);
             foreach(var list in new[]{taps,kicks,shots})foreach(var clip in list)UnityEngine.Object.Destroy(clip);
-            foreach(var list in new[]{recordedPass,recordedShot,recordedReceive,recordedBounce,recordedPost})
+            foreach(var list in new[]{recordedPass,recordedShot,recordedReceive,recordedBounce,recordedPost,recordedSave})
                 foreach(var clip in list) if(clip!=null) Resources.UnloadAsset(clip);
+            foreach(var clip in new[]{recordedCheer,recordedGasp,recordedWhistle})
+                if(clip!=null) Resources.UnloadAsset(clip);
         }
     }
 }
