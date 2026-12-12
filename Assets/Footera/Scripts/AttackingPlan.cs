@@ -179,21 +179,43 @@ namespace Footera
             return space;
         }
 
+        int dribbleOwner=-1;
+        Vector2 dribbleDirection;
+        float dribbleUntil;
+
         Vector2 CarryTarget(MatchModel m,int id)
         {
             var p=m.Players[id];
-            var f=new Vector2(p.Attack,0);
-            var side=new Vector2(0,1);
-            Vector2 result=p.Position+f*8;
+            var forward=new Vector2(p.Attack,0);
+            float pressure=Space(m,p.Team,p.Position);
+            bool newCarrier=dribbleOwner!=id;
+            if(newCarrier) { dribbleOwner=id;dribbleUntil=0;dribbleDirection=forward; }
+            // Maintain the chosen route for a few touches unless it becomes blocked.
+            if(clock<dribbleUntil && CarryClearance(m,p,dribbleDirection,3)>1.15f)
+                return ClampField(p.Position+dribbleDirection*5,1.2f);
+            Vector2 result=forward;
             float best=float.NegativeInfinity;
-            for(int k=-2;k<=2;k++)
+            for(int k=-3;k<=3;k++)
             {
-                var point=MatchModel.ClampField(p.Position+f*(8-Math.Abs(k)*1.3f)+side*k*4,1);
-                float score=Space(m,p.Team,point)*1.2f+Lane(m,p.Team,p.Position,point)*1.3f-
-                    Math.Abs(point.Y)*.05f-Vector2.Distance(point,Target[id])*.035f;
-                if(score>best){best=score;result=point;}
+                float angle=k*.44f;
+                var direction=new Vector2(p.Attack*(float)Math.Cos(angle),(float)Math.Sin(angle));
+                var point=ClampField(p.Position+direction*5,1.2f);
+                if(Vector2.DistanceSquared(point,p.Position)<5) continue;
+                float clear=CarryClearance(m,p,direction,4.5f);
+                float score=Math.Min(4,clear)*1.75f+Math.Min(5,Space(m,p.Team,point))*.75f+
+                    Vector2.Dot(direction,forward)*2.1f+Vector2.Dot(direction,p.Facing)*.75f+
+                    Vector2.Dot(direction,dribbleDirection)*.65f;
+                if(pressure<3 && clear<1.15f)score-=4;
+                if(Math.Abs(point.Y)>30)score-=1.4f;
+                if(p.Position.X*p.Attack>30)score-=Math.Abs(point.Y)*.11f;
+                if(WideRole(p) && p.Position.X*p.Attack<29)
+                    score+=Math.Sign(p.Anchor.Y)*direction.Y*.65f;
+                if(score>best){best=score;result=direction;}
             }
-            return result;
+            // A defender closing directly ahead can be beaten by planting and cutting sideways.
+            dribbleDirection=result;
+            dribbleUntil=clock+(pressure<3?.34f:.56f);
+            return ClampField(p.Position+result*5,1.2f);
         }
 
         static Vector2 ChannelRun(MatchModel m,Footballer runner,Footballer carrier,Vector2 support)
