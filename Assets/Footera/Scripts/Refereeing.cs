@@ -16,7 +16,7 @@ namespace Footera
         public int Booked { get; private set; }=-1;
         public float CardTime { get; private set; }
         public bool Advantage => advantageTime>0;
-        public bool IndirectSignal => Kick==RestartType.Indirect || indirectKicker>=0;
+        public bool IndirectSignal => Kick==RestartType.Indirect || (indirectKicker>=0 && !fromThrow);
         public int OffsideMask { get; private set; }
         public int Fouls { get; private set; }
         public int Offsides { get; private set; }

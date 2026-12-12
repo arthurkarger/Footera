@@ -148,7 +148,7 @@ namespace Footera
             }
             bool whistleEvent=whistles!=m.Whistles;
             bool finished=phase!=m.State && m.State==Phase.Finished;
-            bool started=phase!=m.State && m.State==Phase.Playing;
+            bool started=phase!=m.State && m.State==Phase.Playing && m.Stage==BoundaryStage.None;
             whistles=m.Whistles;
             if(finished)referee.PlayOneShot(fullTime,.65f);
             else if(whistleEvent || goal || started)

@@ -97,9 +97,9 @@ namespace Footera
             while(accumulated>=Tick)
             {
                 Capture();
-                match.Step(Tick,previousState==Phase.Playing?pending:new Commands());
+                match.Step(Tick,previousState==Phase.Playing || match.SettingUp?pending:new Commands());
                 audio.Observe(match,Tick);
-                if(previousState!=match.State && match.State==Phase.Restart)
+                if(previousState!=match.State && match.State==Phase.Restart && !match.SettingUp)
                 {
                     if(previousState==Phase.Celebrating)
                     {
@@ -148,12 +148,12 @@ namespace Footera
                 card.rotation=broadcast.transform.rotation;
             }
             var delta=ballTarget-ball.position;
-            if(delta.sqrMagnitude<16 && delta.sqrMagnitude>.000001f)
+            if(match.ReachWeight<.95f && delta.sqrMagnitude<16 && delta.sqrMagnitude>.000001f)
                 ball.Rotate(Vector3.Cross(Vector3.up,delta.normalized),delta.magnitude/MatchModel.BallRadius*Mathf.Rad2Deg,Space.World);
             ball.position=ballTarget;
             shadow.position=new Vector3(ballTarget.x,0,ballTarget.z);
             bool celebrating=match.State==Phase.Celebrating;
-            marker.gameObject.SetActive(!celebrating);
+            marker.gameObject.SetActive(!celebrating && !match.SettingUp);
             marker.position=players[match.Selected].Root.position;
             // Tele-broadcast framing: stable side view, close to play, with space ahead.
             // Use interpolated positions so the camera follows the same motion the player sees.
@@ -175,10 +175,18 @@ namespace Footera
             // Give aerial play extra headroom, without zooming out for every fast shot.
             float aerial=Mathf.InverseLerp(1.2f,4.5f,ballTarget.y);
             target.y=.55f*aerial;
-            if(match.CornerReady)
+            bool boundary=match.Stage!=BoundaryStage.None;
+            float setup=match.SetupBlend;
+            float corner=match.Boundary==BoundaryKind.Corner?setup:0;
+            if(boundary)
             {
-                var area=new Vector3(Mathf.Sign(match.Ball.X)*43,0,0);
-                target=Vector3.Lerp(groundBall,area,.51f);
+                // Follow the loose ball first. Open up the view as the ball returns.
+                var trail=groundBall+Vector3.up*(ballTarget.y*.55f)+Vector3.ClampMagnitude(lead*.09f,1.6f);
+                var restart=World(match.RestartSpot);
+                var area=new Vector3(Mathf.Sign(restart.x)*43,0,0);
+                var frame=match.Boundary==BoundaryKind.Corner?Vector3.Lerp(restart,area,.51f):
+                    restart-restart.normalized*4;
+                target=Vector3.Lerp(trail,frame,setup);
             }
             float cinematic=0;
             if(celebrating && match.CelebratingPlayer>=0)
@@ -186,8 +194,9 @@ namespace Footera
                 cinematic=Mathf.SmoothStep(0,1,Mathf.Clamp01((match.CelebrationElapsed-.55f)/.72f));
                 target=Vector3.Lerp(World(match.Ball,match.Height*.45f),players[match.CelebratingPlayer].Root.position+Vector3.up*.8f,cinematic);
             }
-            target.x=Mathf.Clamp(target.x,Mathf.Lerp(-47,-53,cinematic),Mathf.Lerp(47,53,cinematic));
-            target.z=Mathf.Clamp(target.z,-32,32);
+            float limit=boundary?57:Mathf.Lerp(47,53,cinematic);
+            target.x=Mathf.Clamp(target.x,-limit,limit);
+            target.z=Mathf.Clamp(target.z,boundary?-36:-32,boundary?36:32);
             // Smooth pan and zoom independently. Keep the gameplay camera side fixed.
             bool set=match.TakingKick && match.CardTime<.5f;
             if(set)
@@ -200,19 +209,21 @@ namespace Footera
             setView=Mathf.MoveTowards(setView,set?1:0,dt*(set?1.9f:2.8f));
             float framing=Mathf.SmoothStep(0,1,setView);
             target=Vector3.Lerp(target,kickTarget,framing);
-            float smoothTime=celebrating?.22f:match.CornerReady?.26f:.15f;
+            float smoothTime=celebrating?.22f:boundary?.18f:.15f;
             if(dt<=0) { focus=target; followSpeed=Vector3.zero; }
             else focus=Vector3.SmoothDamp(focus,target,ref followSpeed,smoothTime,110,dt);
             float playFov=BroadcastFov+Mathf.Max(4f*longPass,2f*aerial);
-            float desiredFov=Mathf.Lerp(match.CornerReady?56f:playFov,30f,cinematic);
-            var desiredOffset=Vector3.Lerp(match.CornerReady?CornerOffset:BroadcastOffset,new Vector3(0,8,-12),cinematic);
+            float desiredFov=Mathf.Lerp(Mathf.Lerp(playFov,56f,corner),30f,cinematic);
+            var desiredOffset=Vector3.Lerp(Vector3.Lerp(BroadcastOffset,CornerOffset,corner),new Vector3(0,8,-12),cinematic);
             desiredOffset=Vector3.Lerp(desiredOffset,kickOffset,framing);
             desiredFov=Mathf.Lerp(desiredFov,40,framing);
             float blend=dt<=0?1:1-Mathf.Exp(-5*dt);
             broadcast.fieldOfView=Mathf.Lerp(broadcast.fieldOfView,desiredFov,blend);
             cameraOffset=Vector3.Lerp(cameraOffset,desiredOffset,blend);
             broadcast.transform.position=focus+cameraOffset;
-            broadcast.transform.LookAt(focus);
+            var rotation=Quaternion.LookRotation(-cameraOffset);
+            broadcast.transform.rotation=Quaternion.Slerp(broadcast.transform.rotation,rotation,
+                boundary && dt>0?1-Mathf.Exp(-12*dt):1);
         }
 
         void OnGUI()

@@ -7,7 +7,7 @@ namespace Footera
     public sealed class MobileInput
     {
         public enum Button { None, Stick, Sprint, Protect, Shoot, Pass, Through }
-        public enum Mode { Locked, Play, Defend, Corner, FreeKick, Penalty, Wall }
+        public enum Mode { Locked, Play, Defend, Corner, FreeKick, Penalty, Wall, Restart }
         public enum Phase { Start, Move, Release, Cancel }
         enum Swipe { Tap, Left, Right, Up, Down }
         const float DeadZone=18, ReturnZone=12;
@@ -152,6 +152,7 @@ namespace Footera
             get
             {
                 if(finger<0) return "";
+                if(mode==Mode.Restart) return Active==Button.Pass?"Curto":"Longo";
                 if(mode==Mode.Corner) return Active==Button.Pass?"Curto":swipe==Swipe.Down?
                     "Cruzamento rasteiro":swipe==Swipe.Up?"Cruzamento alto":"Cruzar";
                 if(mode!=Mode.Play) return Active==Button.Shoot?"Chute":Active==Button.Pass?"Passe":"Cruzar";

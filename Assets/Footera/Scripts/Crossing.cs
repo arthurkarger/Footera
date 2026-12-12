@@ -38,43 +38,54 @@ namespace Footera
             new Vector2(8,28), new Vector2(10,5), new Vector2(9,-4)
         };
 
-        void SetCorner(int team,Vector2 spot)
+        // Who occupies each role in the two mirrored corner shapes, including replacements.
+        readonly int[] cornerRoles=new int[22];
+        void PlanCorner(int team,int side)
         {
-            int start=team*11, opponents=(1-team)*11;
-            int sign=team==0?1:-1, side=Math.Sign(spot.Y);
-            int taker=start+(side*sign>0?8:5);
-            shortOption=start+(taker==start+8?5:8);
-            if(Players[taker].SentOff) taker=Nearest(team,spot,-1,true);
-            if(Players[shortOption].SentOff || taker==shortOption)
-                shortOption=Nearest(team,spot,taker,true);
+            int start=team*11, opponents=(1-team)*11, sign=team==0?1:-1;
+            int preferred=start+(side*sign>0?8:5);
+            int nearby=Nearest(team,RestartSpot,-1,true);
+            boundaryTaker=!Players[preferred].SentOff && Vector2.Distance(Players[preferred].Position,RestartSpot)
+                <=Vector2.Distance(Players[nearby].Position,RestartSpot)+2?preferred:nearby;
+            shortOption=Nearest(team,RestartSpot,boundaryTaker,true);
+            for(int i=0;i<22;i++) cornerRoles[i]=i;
+            AssignCornerRole(start+5,boundaryTaker);
+            AssignCornerRole(start+8,shortOption);
             for(int slot=0;slot<11;slot++)
             {
-                var a=Players[start+slot];
-                var d=Players[opponents+slot];
-                var layout=CornerShape[start+slot==shortOption?8:slot];
-                if(!a.SentOff) a.Position=new Vector2(sign*(HalfLength-layout.X),side*layout.Y);
-                if(start+slot==taker) a.Position=spot;
-                if(d.SentOff) continue;
-                d.Position=a.SentOff?new Vector2(sign*36,(slot-5)*2):a.Position+new Vector2(1.35f*sign,-.65f*side);
-                if(slot==0) d.Position=new Vector2(sign*(HalfLength-1.7f),side);
-                if(slot==1 || slot==2) d.Position=new Vector2(sign*(slot==1?32:25),side*(slot==1?-14:5));
-                if(start+slot==shortOption) d.Position=new Vector2(sign*42,side*26);
-                if(start+slot==taker) d.Position=new Vector2(sign*47,side*2);
+                int i=cornerRoles[start+slot];
+                var layout=CornerShape[slot];
+                var point=new Vector2(sign*(HalfLength-layout.X),side*layout.Y);
+                stations[i]=point;
+                var mark=point+new Vector2(1.35f*sign,-.65f*side);
+                if(slot==0) mark=new Vector2(sign*(HalfLength-1.7f),side);
+                if(slot==1 || slot==2) mark=new Vector2(sign*(slot==1?32:25),side*(slot==1?-14:5));
+                if(slot==8) mark=new Vector2(sign*42,side*26);
+                if(slot==5) mark=new Vector2(sign*47,side*2);
+                stations[opponents+slot]=mark;
             }
-            foreach(var p in Players)
+            // A pairwise exchange removes long crossing runs. Keep the original pairing
+            // between each attacking station and its marker, even after an exchange.
+            for(int pass=0;pass<3;pass++)
+            for(int a=0;a<22;a++)
+            for(int b=a+1;b<(a/11+1)*11;b++)
             {
-                if(p.SentOff) continue;
-                p.Velocity=Vector2.Zero;
-                p.PreviousPosition=p.Position;
-                p.Facing=Unit(spot-p.Position,new Vector2(0,-side));
-                p.Motion.Mark(MotionKind.None,p.Position,BallRadius);
+                int i=cornerRoles[a],j=cornerRoles[b];
+                if(i==boundaryTaker || j==boundaryTaker || i==shortOption || j==shortOption ||
+                   Players[i].Slot==0 || Players[j].Slot==0 || Players[i].SentOff || Players[j].SentOff) continue;
+                var x=Players[i].Position;
+                var y=Players[j].Position;
+                if(Vector2.Dot(x-y,stations[i]-stations[j])>=-4) continue;
+                (stations[i],stations[j])=(stations[j],stations[i]);
+                (cornerRoles[a],cornerRoles[b])=(j,i);
             }
-            Players[taker].Facing=Unit(new Vector2(-sign*.28f,-side),-Vector2.UnitY*side);
-            Restart(taker,"Escanteio");
-            exemptPasser=taker;
-            CornerReady=true;
             cornerTime=0;
-            if(team==1) Selected=Nearest(0,new Vector2(-43,side*4),-1,true);
+        }
+
+        void AssignCornerRole(int role,int id)
+        {
+            int from=Array.IndexOf(cornerRoles,id);
+            (cornerRoles[from],cornerRoles[role])=(cornerRoles[role],id);
         }
 
         void CornerStep(float dt,Commands input)
@@ -89,25 +100,25 @@ namespace Footera
             if(cpu && input.Move.LengthSquared()>.02f)
             {
                 var controlled=Players[Selected];
-                Approach(controlled,controlled.Position+input.Move*3,dt);
+                Approach(controlled,LegalStation(Selected,controlled.Position+input.Move*3,taker.Team),dt);
             }
             // Time the first runs while the taker sets up. Markers follow with a short delay.
-            for(int slot=5;slot<=10;slot++)
+            for(int slot=3;slot<=10;slot++)
             {
-                int i=taker.Team*11+slot;
+                int i=cornerRoles[taker.Team*11+slot];
                 if(Players[i].SentOff || i==id || i==shortOption) continue;
                 var runner=Players[i];
-                var marker=Players[(1-taker.Team)*11+slot];
+                var marker=Players[cornerRoles[(1-taker.Team)*11+slot]];
                 float wave=(float)Math.Sin(Math.Max(0,cornerTime-.08f*(slot%4))*1.8f);
-                var start=CornerShape[slot];
-                var goal=new Vector2(sign*(HalfLength-start.X+wave*1.8f),side*(start.Y-wave*Math.Sign(start.Y)));
+                var start=stations[i];
+                var goal=start+new Vector2(sign*wave*1.8f,-wave*Math.Sign(start.Y));
                 Approach(runner,goal,dt);
                 var mark=runner.Position+new Vector2(sign*1.05f,-side*.6f);
                 if(!marker.SentOff && (!cpu || marker!=Players[Selected] || input.Move.LengthSquared()<=.02f))
                     Approach(marker,mark,dt);
             }
-            SeparatePlayers();
-            if(cpu && cornerTime<1.18f) return;
+            SeparateRestartPlayers();
+            if(cpu && cornerTime<.55f) return;
             if(!cpu && !input.Shoot && !input.Through && !input.Lob && !input.Pass) return;
             var aim=input.Move;
             float power=input.ShotPower>0?input.ShotPower:.6f;
@@ -120,15 +131,14 @@ namespace Footera
                 shortPass=Math.Max(near,far)<1.5f && BoxSpace(taker.Team,Players[shortOption].Position)>2;
                 power=near>far?.36f:.82f;
                 aim=new Vector2(-sign*.25f,-side);
-                low=near>3 && ClearLane(taker.Team,Players[taker.Team*11+9].Position);
+                low=near>3 && ClearLane(taker.Team,Players[cornerRoles[taker.Team*11+9]].Position);
             }
-            CornerReady=false;
-            if(shortPass)
+            BeginRelease();
+            if(shortPass || !Cross(id,aim,power,low,true,!cpu && input.Chip))
             {
                 var point=Players[shortOption].Position;
                 Deliver(id,shortOption,point,Vector2.Distance(point,Ball)/16,0,0,false,MotionKind.Pass);
             }
-            else Cross(id,aim,power,low,true,!cpu && input.Chip);
         }
 
         void Approach(Footballer p,Vector2 target,float dt)

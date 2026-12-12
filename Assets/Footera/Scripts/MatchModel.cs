@@ -8,7 +8,7 @@ namespace Footera
     public struct Commands
     {
         public Vector2 Move, Contact;
-        public bool Charge;
+        public bool Charge, Skip;
         public bool Pass, Through, Shoot, Tackle, Switch, Sprint, Protect, LowShot, Finesse, Lob, Chip, Pressure;
         public float ShotPower;
         public bool SuperShot;
@@ -21,6 +21,7 @@ namespace Footera
         {
             Contact=input.Contact;
             Charge|=input.Charge;
+            Skip|=input.Skip;
             // Keep the tackle direction and slide modifier until the next simulation tick.
             if(!Tackle || input.Tackle) Sprint=input.Sprint;
             if(input.Tackle || input.Requested!=KickType.None || (!Tackle && Requested==KickType.None))
@@ -150,6 +151,7 @@ namespace Footera
         void Restart(int taker, string notice)
         {
             ClearRestart();
+            ClearBoundary();
             CornerReady=false;
             foreach(var p in Players) p.Jump=default;
             Control(taker,Vector2.Zero);
@@ -184,6 +186,7 @@ namespace Footera
         {
             if (State == Phase.Finished) return;
             MoveReferee(dt);
+            if(Stage!=BoundaryStage.None) { BoundaryStep(dt,input); return; }
             if(TakingKick) { SetPlayStep(dt,input); return; }
             if (State == Phase.Celebrating)
             {
@@ -194,11 +197,6 @@ namespace Footera
             {
                 delay -= dt;
                 if (delay <= 0) State = Phase.Playing;
-                return;
-            }
-            if(CornerReady)
-            {
-                CornerStep(dt,input);
                 return;
             }
             Remaining = Math.Max(0, Remaining - dt);
@@ -343,7 +341,7 @@ namespace Footera
                 }
                 else p.Velocity += Limit(desired - p.Velocity, dt * acceleration);
                 p.PreviousPosition = p.Position;
-                float margin=penaltyKeeper==i?0:Math.Min(.45f,HalfLength-Math.Abs(p.Position.X));
+                float margin=penaltyKeeper==i?0:Math.Min(.45f,Math.Min(HalfLength-Math.Abs(p.Position.X),HalfWidth-Math.Abs(p.Position.Y)));
                 p.Position = ClampField(p.Position + p.Velocity * dt, margin);
                 p.Velocity = (p.Position - p.PreviousPosition) / dt;
                 bool waitingToIntercept = !manual && intendedReceiver >= 0 && p.Team != LastTouch &&
@@ -634,6 +632,14 @@ namespace Footera
             BallMode=receiveTime>0?BallState.Receive:p.Velocity.LengthSquared()>.09f?BallState.Carry:BallState.Possession;
         }
 
+        void MoveFreeBall(float dt)
+        {
+            bool bounce=verticalSpeed-MatchTuning.Gravity*dt < -3;
+            IntegrateBall(ref Ball,ref BallVelocity,ref Height,ref verticalSpeed,ref bend,dt,dip);
+            if(Height<=BallRadius) dip=0;
+            if(Height<=BallRadius && bounce) BounceSoundSequence++;
+        }
+
         void AdvanceBall(float dt,Vector2 aim)
         {
             var previous = Ball;
@@ -641,14 +647,14 @@ namespace Footera
             bool passing = intendedReceiver >= 0;
             if(Height<=.52f) cushionedBy=-1;
             float oldHeight=Height;
-            bool bounce=verticalSpeed-MatchTuning.Gravity*dt < -3;
-            IntegrateBall(ref Ball,ref BallVelocity,ref Height,ref verticalSpeed,ref bend,dt,dip);
-            if(Height<=BallRadius) dip=0;
-            if(Height<=BallRadius && bounce) BounceSoundSequence++;
+            MoveFreeBall(dt);
             if (passing) passElapsed += dt;
             int contact = ContactPlayer(previous, Ball, oldHeight, out float fraction);
-            if(ResolveChallenges(previous,dt,fraction)) return;
-            if (contact >= 0)
+            float endTime=LineTime(previous.X,Ball.X,HalfLength+BallRadius);
+            float sideTime=LineTime(previous.Y,Ball.Y,HalfWidth+BallRadius);
+            float exitTime=Math.Min(endTime,sideTime);
+            if(ResolveChallenges(previous,dt,Math.Min(fraction,exitTime))) return;
+            if (contact >= 0 && fraction<=exitTime)
             {
                 if(IndirectOffence(contact,Vector2.Lerp(previous,Ball,fraction))) return;
                 restartKicker=indirectKicker=penaltyKeeper=-1;
@@ -733,75 +739,49 @@ namespace Footera
                 Crossing=false;
                 BallMode = BallState.Loose;
             }
-            if(Math.Abs(Ball.X)>HalfLength || Math.Abs(Ball.Y)>HalfWidth)
+            // The frame is at the goal plane. The ball only goes out one radius later.
+            if(Math.Abs(previous.X)<=HalfLength && Math.Abs(Ball.X)>HalfLength)
             {
-                if(BallMode!=BallState.Shot && RecallAdvantage()) return;
-            }
-            if (Math.Abs(Ball.X) > HalfLength)
-            {
-                float end = Math.Sign(Ball.X);
-                float dx = Ball.X - previous.X;
-                float t = Math.Abs(dx) < .00001f ? 1 : Bound((end * HalfLength - previous.X) / dx, 0, 1);
-                float z = previous.Y + (Ball.Y - previous.Y) * t;
-                float crossingHeight = oldHeight+(Height-oldHeight)*t;
-                float frameRadius = BallRadius + .055f;
-                bool post = Math.Abs(Math.Abs(z)-GoalHalf) <= frameRadius && crossingHeight <= 2.44f + frameRadius;
-                bool bar = Math.Abs(crossingHeight-2.44f) <= frameRadius && Math.Abs(z) <= GoalHalf + frameRadius;
-                if (post || bar)
+                float plane=LineTime(previous.X,Ball.X,HalfLength);
+                float z=previous.Y+(Ball.Y-previous.Y)*plane;
+                float h=oldHeight+(Height-oldHeight)*plane;
+                const float frame=BallRadius+.055f;
+                bool post=Math.Abs(Math.Abs(z)-GoalHalf)<=frame && h<=GoalHeight+frame;
+                bool bar=Math.Abs(h-GoalHeight)<=frame && Math.Abs(z)<=GoalHalf+frame;
+                if(post || bar)
                 {
                     CompleteAdvantage(false);
                     penaltyKeeper=-1;
                     PostSoundSequence++;
-                    Ball = new Vector2(end*(HalfLength-.005f),z);
-                    BallVelocity = new Vector2(-BallVelocity.X*.62f,BallVelocity.Y*.78f);
-                    if (bar) verticalSpeed = -Math.Abs(verticalSpeed)*.65f;
-                    intendedReceiver = -1;
+                    Ball=new Vector2(Math.Sign(Ball.X)*(HalfLength-.005f),z);
+                    BallVelocity=new Vector2(-BallVelocity.X*.62f,BallVelocity.Y*.78f);
+                    if(bar) verticalSpeed=-Math.Abs(verticalSpeed)*.65f;
+                    intendedReceiver=-1;
                     Crossing=false;
                     bend=Vector2.Zero;
-                    BallMode = BallState.Loose;
+                    BallMode=BallState.Loose;
                     return;
                 }
-                if (Math.Abs(z) < GoalHalf - BallRadius && crossingHeight < 2.44f - BallRadius)
-                {
-                    CompleteAdvantage(true);
-                    ApplyDeferred();
-                    if(State==Phase.Finished) return;
-                    penaltyKeeper=-1;
-                    if(indirectKicker>=0)
-                    {
-                        int defending=end>0?1:0;
-                        if(Players[indirectKicker].Team==defending)
-                            SetCorner(1-defending,new Vector2(end*(HalfLength-1),z>=0?HalfWidth-1:1-HalfWidth));
-                        else SetPiece(defending*11,new Vector2(end*(HalfLength-5.5f),0),"Tiro de meta");
-                        return;
-                    }
-                    BeginCelebration(end > 0 ? 0 : 1, end, z, crossingHeight);
-                }
-                else
-                {
-                    CompleteAdvantage(false);
-                    ApplyDeferred();
-                    if(State==Phase.Finished) return;
-                    if(BallMode==BallState.Shot && kicker>=0) Players[kicker].Motion.Mark(MotionKind.Miss,Ball,Height);
-                    int defending = end > 0 ? 1 : 0;
-                    bool corner = LastTouch == defending;
-                    int team = corner ? 1 - defending : defending;
-                    var spot = new Vector2(end * (corner ? HalfLength - 1 : HalfLength - 5.5f),
-                        corner ? (z >= 0 ? 1 : -1) * (HalfWidth - 1) : 0);
-                    if(corner) SetCorner(team,spot);
-                    else SetPiece(team*11,spot,"Tiro de meta");
-                }
-                return;
             }
-            if (Math.Abs(Ball.Y) > HalfWidth)
+            if(exitTime>1) return;
+            var crossing=Vector2.Lerp(previous,Ball,exitTime);
+            float crossingHeight=oldHeight+(Height-oldHeight)*exitTime;
+            bool endLine=endTime<=sideTime;
+            bool inside=endLine && Math.Abs(crossing.Y)<GoalHalf && crossingHeight<GoalHeight;
+            bool directOwnGoal=restartKicker>=0 && Players[restartKicker].Attack*crossing.X<0;
+            bool goal=inside && indirectKicker<0 && !directOwnGoal;
+            if(!goal && BallMode!=BallState.Shot && RecallAdvantage()) return;
+            CompleteAdvantage(goal);
+            ApplyDeferred();
+            if(State==Phase.Finished) return;
+            if(goal)
             {
-                CompleteAdvantage(false);
-                ApplyDeferred();
-                if(State==Phase.Finished) return;
-                var spot = ClampField(Ball, 1);
-                SetPiece(Nearest(1 - LastTouch, spot, -1, true), spot, "Lateral");
+                penaltyKeeper=-1;
+                BeginCelebration(crossing.X>0?0:1,Math.Sign(crossing.X),crossing.Y,crossingHeight);
                 return;
             }
+            if(BallMode==BallState.Shot && kicker>=0) Players[kicker].Motion.Mark(MotionKind.Miss,Ball,Height);
+            BeginBoundary(crossing,endLine);
         }
 
         int ContactPlayer(Vector2 from, Vector2 to, float oldHeight, out float earliest)
@@ -873,19 +853,10 @@ namespace Footera
                 if(!SweepBody(offset,delta,reach,oldHeight-p.PreviousLift,Height-p.Jump.Height,low,high,out float t)
                     || t>earliest) continue;
                 var point=from+(to-from)*t;
-                if(Math.Abs(point.X)>HalfLength || Math.Abs(point.Y)>HalfWidth) continue;
+                if(Math.Abs(point.X)>HalfLength+BallRadius || Math.Abs(point.Y)>HalfWidth+BallRadius) continue;
                 best=i; earliest=t;
             }
             return best;
-        }
-
-        void SetPiece(int id, Vector2 spot, string title)
-        {
-            foreach (var p in Players) p.Velocity = Vector2.Zero;
-            Players[id].Position = spot;
-            Players[id].Facing = Unit(-spot, new Vector2(Players[id].Attack, 0));
-            Restart(id, title);
-            exemptPasser=id;
         }
 
         bool collectedByHand;
@@ -929,7 +900,7 @@ namespace Footera
         internal void ReleasePass(int id,Vector2 aim,bool through,bool loft,int chosen,
             float charge=0,KickType style=KickType.None)
         {
-            if (Owner != id || CornerReady || TakingKick) return;
+            if (Owner != id || Stage!=BoundaryStage.None || TakingKick) return;
             ResetDelivery();
             var p = Players[id];
             if(style==KickType.None && loft && chosen<0 && OnWing && Cross(id,aim,.58f,false)) return;
@@ -986,7 +957,7 @@ namespace Footera
 
         public void Shoot(int id, Vector2 aim, float power = .65f, bool low = false, bool finesse = false, bool chip = false,bool superShot=false)
         {
-            if (Owner != id || CornerReady || TakingKick) return;
+            if (Owner != id || Stage!=BoundaryStage.None || TakingKick) return;
             ResetDelivery();
             var p = Players[id];
             power = Bound(power <= 0 ? .35f : power, .15f, 1);

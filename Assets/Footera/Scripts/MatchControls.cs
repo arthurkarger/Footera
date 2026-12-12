@@ -39,13 +39,21 @@ namespace Footera
         {
             Layout();
             replay = Input.GetKeyDown(KeyCode.Return);
-            if(model.State==Phase.Celebrating)
+            if(model.State==Phase.Celebrating || model.SettingUp || model.Stage==BoundaryStage.Throw)
             {
                 keyboardCharge=false;
                 mobile.BeginFrame(MobileInput.Mode.Locked,-1,false,Time.unscaledTime);
                 contactFinger=-1;
                 model.ShotPowerPreview=0;
-                return new Commands();
+                var locked=new Commands();
+                mobile.EndFrame(ref locked);
+                if(model.SettingUp)
+                {
+                    locked.Skip=Input.GetKeyDown(KeyCode.Space) || replay;
+                    for(int i=0;i<Input.touchCount;i++)
+                        if(Input.GetTouch(i).phase==TouchPhase.Began) locked.Skip=true;
+                }
+                return locked;
             }
             bool aiming=model.TakingKick && model.Attacking && model.Kick!=RestartType.Penalty;
             if(!aiming) { contact=V2.Zero; contactFinger=-1; }
@@ -83,7 +91,8 @@ namespace Footera
                     !model.Attacking?(model.DefendingPenalty?MobileInput.Mode.Locked:MobileInput.Mode.Wall):
                     model.RunningUp?MobileInput.Mode.Locked:model.Kick==RestartType.Penalty?
                     MobileInput.Mode.Penalty:MobileInput.Mode.FreeKick):
-                !possession?MobileInput.Mode.Defend:model.CornerReady?MobileInput.Mode.Corner:MobileInput.Mode.Play;
+                !possession?MobileInput.Mode.Defend:model.CornerReady?MobileInput.Mode.Corner:
+                model.Stage==BoundaryStage.Ready?MobileInput.Mode.Restart:MobileInput.Mode.Play;
             mobile.BeginFrame(mode,model.Selected,model.CanCrossLow,Time.unscaledTime);
             bool contactTracked=false;
             int count=Input.touchCount;
@@ -103,8 +112,8 @@ namespace Footera
                     else if(pass.Contains(point)) hit=MobileInput.Button.Pass;
                     else if(action.Contains(point)) hit=MobileInput.Button.Shoot;
                     else if(swap.Contains(point)) hit=MobileInput.Button.Through;
-                    else if(!model.TakingKick && sprint.Contains(point)) hit=MobileInput.Button.Sprint;
-                    else if(!model.TakingKick && protect.Contains(point)) hit=MobileInput.Button.Protect;
+                    else if(!model.TakingKick && model.Stage==BoundaryStage.None && sprint.Contains(point)) hit=MobileInput.Button.Sprint;
+                    else if(!model.TakingKick && model.Stage==BoundaryStage.None && protect.Contains(point)) hit=MobileInput.Button.Protect;
                 }
                 if(touch.fingerId==contactFinger)
                 {
@@ -207,7 +216,9 @@ namespace Footera
                 Panel(new Rect(w/2-115,m.State==Phase.Finished?h/2-44:18,230,40),m.Notice,navy,20);
             if(m.State==Phase.Finished)
                 Panel(again,Application.isMobilePlatform?"Jogar novamente":"Enter · Nova partida",navy,17);
-            else if(m.State==Phase.Celebrating) { /* Hide match controls during the cutscene. */ }
+            else if(m.SettingUp)
+                Panel(new Rect(w/2-103,h-40,206,28),Application.isMobilePlatform?"Toque para adiantar":"Espaço · Adiantar",navy,14);
+            else if(m.State==Phase.Celebrating || m.Stage==BoundaryStage.Throw) { /* Input locked. */ }
             else if(Application.isMobilePlatform)
             {
                 Panel(pad,"",new Color(.04f,.08f,.10f,.46f),15,true);
@@ -215,19 +226,20 @@ namespace Footera
                 Panel(new Rect(center.x-25,center.y-25,50,50),"",new Color(1,1,1,.48f),15,true);
                 bool attack=m.Attacking || m.AerialChance;
                 bool corner=m.CornerReady && attack;
+                bool restart=m.Stage==BoundaryStage.Ready && attack;
                 bool penalty=m.Kick==RestartType.Penalty;
                 bool free=m.TakingKick && !penalty;
                 var highlight=new Color(.06f,.5f,.74f,.95f);
-                if(!penalty && (!free || attack)) Panel(pass,corner?"Curto":attack?"Passe":"Pressão",
+                if((m.Stage!=BoundaryStage.Ready || attack) && !penalty && (!free || attack)) Panel(pass,restart?"Curto":attack?"Passe":"Pressão",
                     mobile.Active==MobileInput.Button.Pass?highlight:navy,15,true);
-                if(!m.DefendingPenalty && (!free || attack || m.WallCount>0))
-                    Panel(action,corner?"Cruzar":attack?"Chute":free?"Pular":mobile.Sprinting?"Carrinho":"Desarme",
+                if((m.Stage!=BoundaryStage.Ready || attack) && !m.DefendingPenalty && (!free || attack || m.WallCount>0))
+                    Panel(action,corner?"Cruzar":restart?"Longo":attack?"Chute":free?"Pular":mobile.Sprinting?"Carrinho":"Desarme",
                         mobile.Active==MobileInput.Button.Shoot?highlight:navy,16,true);
-                if(!penalty && !corner && (!free || attack)) Panel(swap,free?"Cruzar":attack?"Enfiada":"Trocar",
+                if(!penalty && !restart && (!free || attack)) Panel(swap,free?"Cruzar":attack?"Enfiada":"Trocar",
                     mobile.Active==MobileInput.Button.Through?highlight:navy,13,true);
                 if(mobile.Active!=MobileInput.Button.None)
                     Panel(new Rect(w-201,h-259,182,27),mobile.Caption,navy,14);
-                if(!m.TakingKick)
+                if(!m.TakingKick && m.Stage==BoundaryStage.None)
                 {
                     Panel(sprint,"Correr",mobile.Sprinting?new Color(.15f,.45f,.65f):navy,14,true);
                     if(m.Attacking) Panel(protect,"Proteger",mobile.Protecting?new Color(.15f,.45f,.65f):navy,12,true);
@@ -241,7 +253,9 @@ namespace Footera
                 m.Kick==RestartType.Penalty?"WASD mirar · Segure J com o círculo pequeno e solte para chutar":
                 m.TakingKick && !m.Attacking?"K para saltar com a barreira":
                 m.TakingKick?"WASD mirar · Mouse na bola para efeito · J chute · Espaço passe · R cruzar":
+                m.Stage==BoundaryStage.Ready && !m.Attacking?"WASD posicionar · Tab trocar":
                 m.CornerReady && m.Attacking?"WASD mirar · Espaço curto · J segure e solte para cruzar · I rasteiro · Ctrl + J alto":
+                m.Stage==BoundaryStage.Ready && m.Attacking?"WASD mirar · Espaço curto · R longo":
                 m.OnWing && m.Attacking?"R cruzar · L + R rasteiro · Ctrl + R alto · Espaço passe · J chute":
                 "WASD · Espaço passe · E enfiada · J chute · I rasteiro · K pressão · Shift correr · L proteger · Tab troca",navy,11);
             float preview=Mathf.Max(m.ShotPowerPreview,mobile.Power);

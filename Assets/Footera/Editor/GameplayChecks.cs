@@ -452,12 +452,25 @@ namespace Footera.Editor
             var m=Fixture(new Vector2(15,2),Vector2.Zero);
             m.Owner=-1;
             m.LastTouch=end>0?1:0;
+            // Start from an active attack, with a striker closer to the flag than the winger.
+            for(int i=0;i<22;i++)
+            {
+                var p=m.Players[i];
+                float depth=p.Team==m.LastTouch?42:34;
+                p.Position=new Vector2(end*(depth-i%4),(p.Slot-5)*4);
+                if(p.Slot==0) p.Position=new Vector2(-p.Attack*49,0);
+            }
+            int attack=(1-m.LastTouch)*11;
+            m.Players[attack+10].Position=new Vector2(44*end,26*side);
+            m.Players[attack+9].Position=new Vector2(37*end,22*side);
             m.Ball=new Vector2(end*52.46f,side*20);
             m.BallVelocity=new Vector2(end*8,0);
             m.Step(Tick,default);
-            Require(m.CornerReady && m.State==Phase.Restart,"deflection beyond goal line awards a corner");
-            for(int n=0;n<90 && m.State==Phase.Restart;n++) m.Step(Tick,default);
-            Require(m.State==Phase.Playing && m.Players[m.Owner].Attack==end,"correct corner taker");
+            Require(m.State==Phase.Playing,"partial crossing keeps play live");
+            for(int n=0;n<5 && m.State==Phase.Playing;n++) m.Step(Tick,default);
+            Require(m.Boundary==BoundaryKind.Corner && m.SettingUp,"deflection beyond goal line awards a corner");
+            for(int n=0;n<240 && m.State==Phase.Restart;n++) m.Step(Tick,default);
+            Require(m.CornerReady && m.State==Phase.Playing && m.Players[m.Owner].Attack==end,"correct corner taker");
             return m;
         }
 
@@ -467,10 +480,15 @@ namespace Footera.Editor
             {
                 var m=CornerFixture(1,side);
                 var spot=m.Ball;
-                var start=m.Players[9].Position;
+                int runner=-1;
+                for(int i=1;i<=10;i++)
+                    if(Math.Abs(m.Players[i].Position.Y)<10 && (runner<0 || m.Players[i].Position.X>m.Players[runner].Position.X))
+                        runner=i;
+                Require(runner>=0,"corner has a target inside the box");
+                var start=m.Players[runner].Position;
                 float clock=m.Remaining;
                 for(int n=0;n<30;n++) m.Step(Tick,default);
-                Require(m.Ball==spot && m.Remaining==clock && m.Players[9].Position!=start,
+                Require(m.Ball==spot && m.Remaining==clock && m.Players[runner].Position!=start && Math.Abs(start.Y)<10,
                     "set-piece runs begin before ball is in play");
                 m.Step(Tick,new Commands{Pass=true});
                 int receiver=m.IntendedReceiver;
@@ -846,6 +864,7 @@ namespace Footera.Editor
             CheckContextualPlay();
             CheckKeeperInitiative();
             CheckCorners();
+            CheckBoundaries();
             CheckAirContacts();
             CheckWingPlay();
             CheckDiscipline();

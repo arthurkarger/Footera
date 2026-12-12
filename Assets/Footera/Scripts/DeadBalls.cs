@@ -34,6 +34,7 @@ namespace Footera
         {
             Kick=RestartType.None;
             exemptPasser=indirectKicker=restartKicker=penaltyKeeper=-1;
+            fromThrow=false;
             OffsideMask=WallMask=WallCount=0;
             Ready=RunningUp=wallJump=timed=false;
             dip=wallTime=readyTime=runTime=0;

@@ -35,6 +35,8 @@ namespace Footera
                 Stripe(s*41.5f,0,.32f,.32f,white);
                 for (int j = -1; j <= 1; j += 2)
                 {
+                    Box(s*52.5f,.76f,j*34,.05f,1.52f,.05f,white);
+                    Box(s*52.71f,1.38f,j*34,.42f,.28f,.025f,new Color32(255,190,45,255));
                     Box(s*52.5f,1.22f,j*3.66f,.14f,2.44f,.14f,white);
                     Box(s*53.5f,2.44f,j*3.66f,2,.1f,.11f,white);
                     Box(s*54.5f,1.22f,j*3.66f,.09f,2.44f,.09f,white);

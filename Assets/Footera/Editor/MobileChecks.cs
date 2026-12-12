@@ -174,6 +174,8 @@ namespace Footera.Editor
             Require(Gesture(Button.Shoot,-up,.3f,false,Mode.Corner).LowShot &&
                 Gesture(Button.Shoot,up,.3f,false,Mode.Corner).Chip &&
                 Gesture(Button.Pass,tap,.3f,false,Mode.Corner).Pass,"short and high/low corners");
+            Require(Gesture(Button.Pass,up,.3f,false,Mode.Restart).Requested==KickType.Pass &&
+                Gesture(Button.Shoot,right,.3f,false,Mode.Restart).Requested==KickType.Shot,"short and long restart buttons");
             Require(!Gesture(Button.Shoot,right,.3f,false,Mode.Penalty).SuperShot &&
                 Gesture(Button.Through,up,.3f,false,Mode.FreeKick).Lob,"restart controls remain contextual");
         }
