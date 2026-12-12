@@ -204,19 +204,16 @@ namespace Footera
             }
             int signature=m.Goals[0]*1000+m.Goals[1];
             if(signature!=previousScore) { score=m.Goals[0]+"  –  "+m.Goals[1]; previousScore=signature; }
-            bool blue=menu.Kit==0;
-            var azul=new Color(.09f,.31f,.68f);
-            var coral=new Color(.72f,.20f,.14f);
-            Panel(new Rect(12,12,58,34),blue?"AZU":"COR",blue?azul:coral,15);
+            Panel(new Rect(12,12,58,34),menu.ClubAt(0).Code,menu.Board(0),15);
             Panel(new Rect(70,12,72,34),score,navy,18);
-            Panel(new Rect(142,12,58,34),blue?"COR":"AZU",blue?coral:azul,15);
+            Panel(new Rect(142,12,58,34),menu.ClubAt(1).Code,menu.Board(1),15);
             Panel(new Rect(200,12,74,34),clock,navy,16);
             if(m.CardTime>0)
             {
                 bool caution=m.DisplayCard==Sanction.Yellow;
                 Panel(new Rect(14,55,21,30),"",caution?Color.yellow:Color.red,12);
-                Panel(new Rect(37,55,147,30),(m.Booked<11)==blue?(caution?"Azul · Amarelo":"Azul · Expulsão"):
-                    (caution?"Coral · Amarelo":"Coral · Expulsão"),navy,14);
+                Panel(new Rect(37,55,147,30),menu.ClubAt(m.Booked<11?0:1).Code+
+                    (caution?" · Amarelo":" · Expulsão"),navy,14);
             }
             else if(m.State==Phase.Playing && !m.TakingKick)
                 Panel(new Rect(12,49,184,25),menu.SelectedName(m.Selected),navy,13);
@@ -228,10 +225,7 @@ namespace Footera
             }
             if(m.State!=Phase.Playing)
             {
-                string notice=m.Notice;
-                if(m.State==Phase.Celebrating && !blue)
-                    notice=notice=="Gol do Azul!"?"Gol do Coral!":"Gol do Azul!";
-                Panel(new Rect(w/2-115,18,230,40),notice,navy,20);
+                Panel(new Rect(w/2-155,18,310,40),m.Notice,navy,20);
             }
             if(m.SettingUp)
                 Panel(new Rect(w/2-103,h-40,206,28),Application.isMobilePlatform?"Toque para adiantar":"Espaço · Adiantar",navy,14);

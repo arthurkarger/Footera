@@ -116,7 +116,7 @@ namespace Footera
             var offset=m.Ball-p.Position;
             bool reachable=offset.LengthSquared()<.86f*.86f;
             touchAge+=dt;
-            bool cutTouch=pace<.70f && touchAge>=MatchTuning.TightTouchInterval &&
+            bool cutTouch=pace<.70f && touchAge>=MatchTuning.TightTouchInterval-p.Edge*.09f &&
                 Vector2.Dot(Unit(m.BallVelocity,p.Facing),p.Facing)<.78f;
             // A stopping touch cancels the long stride as soon as the carrier plants.
             bool braking=lastSpeed-speed>dt*12;
@@ -149,6 +149,9 @@ namespace Footera
             float desiredSide=(TouchFoot==1?1:-1)*(.08f+.20f*Shield);
             touchSide+=Bound(desiredSide-touchSide,-dt*2,dt*2);
             float toe=.38f+.19f*pace-.08f*Shield+.06f*strideRoom;
+            // Less precise foot placement on a cut or when crowded. Stride
+            // length and running speed in open space remain identical.
+            toe-=p.Edge*(.17f*pressure+.09f*Imbalance);
             var pocket=p.Facing*toe+right*touchSide;
             if(Shield>0 && range<2)
             {
@@ -173,7 +176,7 @@ namespace Footera
             if(pushing) m.BallVelocity-=Limit(m.BallVelocity,rollResistance*dt);
             else
             {
-                var target=p.Velocity+Limit(error*10,5.2f);
+                var target=p.Velocity+Limit(error*(10+p.Edge*5),5.2f);
                 // The next touch needs a supporting leg. Do not pull a long touch
                 // instantly back to the new facing when turning under contact.
                 float balance=1-Imbalance*.56f;

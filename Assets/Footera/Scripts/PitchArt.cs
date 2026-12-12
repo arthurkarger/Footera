@@ -17,7 +17,7 @@ namespace Footera
         public readonly Mesh Ball, Marker, Shadow, Yellow, Red;
         readonly GoalNet[] nets = new GoalNet[2];
 
-        public PitchArt(Material material, Transform parent)
+        public PitchArt(Material material, Transform parent,MainMenu menu)
         {
             this.material = material;
             var white = (Color)new Color32(235, 240, 220, 255);
@@ -50,11 +50,16 @@ namespace Footera
             Ring(9.15f,.16f,.017f,64,white);
             Stripe(0,0,.35f,.35f,white);
             Spawn("Campo", Finish("Campo"), parent);
-            Color32[] shirts = {new Color32(37,112,218,255),new Color32(231,76,58,255),
-                new Color32(244,186,43,255),new Color32(127,77,176,255),new Color32(28,33,37,255)};
+            var referee=new Strip(0x1C2125,0xEBF0DC,0x222F42,0xEBF0DC,Pattern.Band);
             var dark = new Color32(34,47,66,255);
             for(int i=0;i<Kits.Length;i++)
             {
+                var strip=i<4?menu.Uniform(i):referee;
+                var shirt=MainMenu.RGB(strip.Shirt);
+                var accent=MainMenu.RGB(strip.Accent);
+                var trim=MainMenu.RGB(strip.Trim);
+                var shorts=MainMenu.RGB(strip.Shorts);
+                var socks=MainMenu.RGB(strip.Socks);
                 var skin = i%2==0 ? new Color32(177,122,86,255) : new Color32(201,149,112,255);
                 var weights=new List<BoneWeight>();
                 void Part(Joint joint,float x,float y,float z,float w,float h,float d,Color color)
@@ -63,21 +68,56 @@ namespace Footera
                     var weight=new BoneWeight {boneIndex0=(int)joint,weight0=1};
                     while(weights.Count<vertices.Count) weights.Add(weight);
                 }
-                Part(Joint.Hips,0,.90f,0,.55f,.23f,.35f,dark);
-                Part(Joint.Chest,0,1.27f,0,.65f,.51f,.39f,shirts[i]);
-                Part(Joint.Chest,0,1.38f,.202f,.64f,.075f,.02f,white);
+                Part(Joint.Hips,0,.90f,0,.55f,.23f,.35f,shorts);
+                Part(Joint.Chest,0,1.27f,0,.65f,.51f,.39f,shirt);
+                // Apply fabric panels on the two visible faces only, retaining
+                // the original chest bone, shared material and draw count.
+                void Fabric(float x,float y,float w,float h,Color c)
+                {
+                    var up=Vector3.up*(h*.5f);
+                    var across=Vector3.right*(w*.5f);
+                    Face(new Vector3(x,y,.197f),up,across,c);
+                    Face(new Vector3(x,y,-.197f),up,-across,c);
+                }
+                switch(strip.Pattern)
+                {
+                    case Pattern.Stripes:case Pattern.Tricolour:
+                        for(int n=-1;n<=1;n+=2)
+                        {
+                            Fabric(n*.13f,1.27f,.13f,.51f,accent);
+                            if(strip.Pattern==Pattern.Tricolour)
+                            {
+                                Fabric(n*.0525f,1.27f,.025f,.51f,trim);
+                                Fabric(n*.2075f,1.27f,.025f,.51f,trim);
+                            }
+                        }
+                        break;
+                    case Pattern.Hoops:
+                        for(int n=0;n<4;n++) Fabric(0,1.047f+.127f*n,.65f,.063f,accent);
+                        break;
+                    case Pattern.Band:
+                        Fabric(0,1.348f,.65f,.045f,accent);
+                        Fabric(0,1.29f,.65f,.045f,trim);
+                        break;
+                    case Pattern.Centre:
+                        Fabric(0,1.27f,.16f,.51f,accent);
+                        Fabric(-.094f,1.27f,.028f,.51f,trim);
+                        Fabric(.094f,1.27f,.028f,.51f,trim);
+                        break;
+                }
+                Part(Joint.Chest,0,1.497f,.201f,.24f,.054f,.009f,trim);
                 Part(Joint.Head,0,1.69f,0,.36f,.35f,.34f,skin);
                 Part(Joint.Head,0,1.85f,-.02f,.37f,.10f,.35f,dark);
                 for(int side=0;side<2;side++)
                 {
                     float sign=side==0?-1:1;
                     int arm=(int)Joint.LeftArm+3*side, leg=(int)Joint.LeftThigh+3*side;
-                    Part((Joint)arm,sign*.39f,1.34f,0,.18f,.26f,.24f,shirts[i]);
+                    Part((Joint)arm,sign*.39f,1.34f,0,.18f,.26f,.24f,strip.Pattern==Pattern.Sleeves?accent:shirt);
                     Part((Joint)(arm+1),sign*.405f,1.06f,0,.145f,.27f,.16f,skin);
                     Part((Joint)(arm+2),sign*.41f,.89f,.03f,.15f,.13f,.17f,i==2 || i==3?white:(Color)skin);
-                    Part((Joint)leg,sign*.16f,.74f,.015f,.22f,.36f,.25f,dark);
+                    Part((Joint)leg,sign*.16f,.74f,.015f,.22f,.36f,.25f,shorts);
                     Part((Joint)leg,sign*.16f,.55f,.025f,.18f,.12f,.20f,skin);
-                    Part((Joint)(leg+1),sign*.16f,.31f,.02f,.18f,.40f,.20f,white);
+                    Part((Joint)(leg+1),sign*.16f,.31f,.02f,.18f,.40f,.20f,socks);
                     Part((Joint)(leg+2),sign*.16f,.10f,.06f,.21f,.16f,.32f,dark);
                 }
                 Kits[i]=Finish("Uniforme "+i,weights);

@@ -43,11 +43,11 @@ namespace Footera
                 float cost=offset.Length()-.22f*Vector2.Dot(p.Velocity,Unit(offset,p.Facing));
                 if(lastStation[i]==zone) cost-=clock<zoneUntil[i]?8:4;
                 else if(clock<zoneUntil[i] && lastStation[i]!=Station.None) cost+=2;
-                if(guard) cost+=p.Slot<=4?-3:p.Slot>=9?6:0;
+                if(guard) cost+=p.Back?-3:p.Forward?6:0;
                 else
                 {
-                    if(p.Slot<=4) cost+=18;
-                    if(role==Role.Run) cost+=p.Slot>=9?-5:2;
+                    if(p.Back) cost+=18;
+                    if(role==Role.Run) cost+=p.Forward?-5:2;
                     if(role==Role.Width && (p.Slot==5 || p.Slot==8)) cost-=4;
                     if(p.Anchor.Y*point.Y<0) cost+=Math.Min(4,Math.Abs(point.Y)*.32f);
                 }
@@ -94,8 +94,8 @@ namespace Footera
                 if(reserved[i]) continue;
                 var p=m.Players[i];
                 bool fullback=p.Slot==1 || p.Slot==4;
-                float x=p.Slot>4?edge-6:Bound(depth*.52f-6,8,19)+(fullback?6:0);
-                float y=p.Slot>4?side*15:p.Anchor.Y*.93f+shift;
+                float x=!p.Back?edge-6:Bound(depth*.52f-6,8,19)+(fullback?6:0);
+                float y=!p.Back?side*15:p.Anchor.Y*.93f+shift;
                 Assign(i,Role.Shape,new Vector2(sign*Math.Min(limit,x),y));
             }
         }

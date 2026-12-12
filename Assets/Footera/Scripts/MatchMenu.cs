@@ -49,9 +49,9 @@ namespace Footera
             ui.Center(new Rect(center-100,126,200,38),time,24,Paper);
             for(int i=0;i<2;i++)
             {
-                float x=center+(i==0?-265:265);
-                ui.Icon(Crest(i),x+(i==0?-148:148),91,79,Paper);
-                ui.Center(new Rect(x-99,52,198,70),Team(i),38,Paper);
+                float x=center+(i==0?-303:303);
+                Badge(i,x+(i==0?-217:217),91,82);
+                ui.Center(new Rect(x-164,52,328,70),Team(i),Team(i).Length>15?32:38,Paper,Face.Display);
                 ui.Center(new Rect(x-100,119,200,32),i==0?"VOCÊ":"COMPUTADOR",15,Silver);
             }
             var left=new Rect(52,192,448,484);
@@ -108,13 +108,12 @@ namespace Footera
         }
 
         // Personalisation belongs to the shirt, never to a simulation attribute.
-        static readonly string[] roles={"Goleiro","Lateral","Zagueiro","Zagueiro","Lateral","Meia","Meia","Meia","Meia","Atacante","Atacante"};
         readonly string[] names=new string[11], tags=new string[11];
         readonly int[] numbers=new int[11];
         int slot,captain,draftNumber;
         string draftName;
         GUIStyle field;
-        string SquadKey => "Footera.Kit."+Kit+".";
+        string SquadKey => "Footera.Club."+ClubAt(0).Code+".";
         internal string SelectedName(int id) => id>=0 && id<11?tags[id]:"";
 
         void LoadSquad()
@@ -132,7 +131,7 @@ namespace Footera
         void RefreshTags()
         {
             for(int i=0;i<11;i++) tags[i]=numbers[i].ToString("00")+"   "+
-                (names[i].Length==0?roles[i]:names[i])+(captain==i?"  (C)":"");
+                (names[i].Length==0?ClubAt(0).Role(i):names[i])+(captain==i?"  (C)":"");
         }
 
         void Edit(int index)
@@ -152,8 +151,8 @@ namespace Footera
         {
             Header("GERENCIAR EQUIPE");
             Panel(new Rect(54,148,608,520));
-            ui.Icon(Crest(0),97,193,38,Paper);
-            ui.Text(new Rect(133,166,448,54),Team(0)+"     /     4 – 4 – 2",24,Paper,Face.Bold);
+            Badge(0,97,193,44);
+            ui.Text(new Rect(133,166,448,54),Team(0)+"     /     "+ClubAt(0).ShapeName,22,Paper,Face.Bold);
             for(int i=0;i<11;i++)
             {
                 var r=new Rect(75+i/6*284,235+i%6*69,276,61);
@@ -164,7 +163,7 @@ namespace Footera
             float x=687,w=W-x-54;
             Panel(new Rect(x,148,w,520));
             var p=m.Players[slot];
-            ui.Text(new Rect(x+30,173,w-60,63),roles[slot],32,Paper,Face.Bold);
+            ui.Text(new Rect(x+30,173,w-60,63),ClubAt(0).Role(slot),32,Paper,Face.Bold);
             ui.Text(new Rect(x+31,234,w-62,37),p.SentOff?"Expulso":p.Cautions>0?"Cartão amarelo":"Em campo",19,Silver);
             ui.Text(new Rect(x+31,285,w-62,37),"Nome no placar",19,Silver);
             var editor=new Rect(x+29,330,w-58,64);
@@ -180,7 +179,7 @@ namespace Footera
             GUI.SetNextControlName("Username");
             draftName=GUI.TextField(editor,draftName,10,field);
             if(draftName.Length==0 && GUI.GetNameOfFocusedControl()!="Username")
-                ui.Text(new Rect(x+46,330,w-90,64),roles[slot],22,Silver);
+                ui.Text(new Rect(x+46,330,w-90,64),ClubAt(0).Role(slot),22,Silver);
             ui.Text(new Rect(x+31,418,w-291,65),"Camisa",22,Paper,Face.Bold);
             if(ui.Button(new Rect(x+w-245,418,66,65),"−")) Number(-1);
             ui.Center(new Rect(x+w-179,418,83,65),draftNumber.ToString("00"),26,Paper);

@@ -18,6 +18,8 @@ namespace Footera
             float side=Math.Abs(origin.Y)>3?Math.Sign(origin.Y):ballSide[team];
             float limit=m.OnsideDepth(carrier)-.65f;
             bool counter=Phases[team]==TeamPhase.Counter;
+            bool vertical=carrier.Style==GamePlan.Counter && (counter || localCount[team]>localCount[1-team]);
+            bool patient=carrier.Style==GamePlan.Possession;
             if(m.Owner<0)
             {
                 Assign(id,Role.Receive,origin);
@@ -57,18 +59,18 @@ namespace Footera
             }
             // Between midfield and the box, split the defensive line with one
             // runner rather than dispatching both forwards to the same offside line.
-            var gap=origin+new Vector2(sign*(counter?19:14),-side*6);
+            var gap=origin+new Vector2(sign*(vertical?23:counter?19:patient?11:14),-side*6);
             int run=BestFit(m,team,gap,Role.Run);
             if(run>=0)
             {
                 var p=m.Players[run];
                 gap.X=sign*Math.Max(gap.X*sign,p.Position.X*sign+5);
                 gap.Y=Bound(gap.Y,-12,12);
-                if(carrier.Velocity.X*sign>1.8f || counter) gap=ChannelRun(m,p,carrier,gap);
+                if(carrier.Velocity.X*sign>1.8f || counter || vertical) gap=ChannelRun(m,p,carrier,gap);
                 gap.X=sign*Math.Min(limit,gap.X*sign);
                 Assign(run,Role.Run,gap);
             }
-            if(Math.Abs(origin.Y)>11 && origin.X*sign<34)
+            if(Math.Abs(origin.Y)>11 && origin.X*sign<34 && (carrier.Style!=GamePlan.Compact || counter))
             {
                 var flank=new Vector2(sign*Math.Min(limit,origin.X*sign+11),side*Bound(Math.Abs(origin.Y)+6,20,30));
                 int overlap=BestFit(m,team,flank,Role.Overlap);
@@ -82,11 +84,17 @@ namespace Footera
                 if(reserved[i]) continue;
                 if(!Reconsider(i,changed) && (Roles[i]==Role.Shape || Roles[i]==Role.Width || Roles[i]==Role.Hold)) continue;
                 var p=m.Players[i];
-                bool back=p.Slot<=4;
+                bool back=p.Back;
                 bool wing=p.Slot==5 || p.Slot==8;
                 float depth=origin.X*sign;
-                float station=back?Bound(depth*.72f-21,-41,15):depth*.73f+(wing?7:p.Slot>=9?18:-3);
-                float width=wing?Math.Sign(p.Anchor.Y)*25:p.Anchor.Y*.86f+origin.Y*.24f;
+                float station=back?Bound(depth*.72f-21,-41,15):depth*.73f+(wing?7:p.Forward?18:-3);
+                if(p.Club!=null)
+                {
+                    if(!back) station+=Bound((p.Anchor.X*sign+7)*.4f,-5,6);
+                    else if(p.Style==GamePlan.HighPress) station+=4;
+                    else if(p.Style==GamePlan.Compact) station-=3;
+                }
+                float width=wing?Math.Sign(p.Anchor.Y)*(patient?26:25):p.Anchor.Y*.86f+origin.Y*.24f;
                 var point=new Vector2(sign*Math.Min(limit,station),width);
                 bool hold=Vector2.DistanceSquared(point,p.Position)<4 && Space(m,team,p.Position)>3;
                 Assign(i,hold?Role.Hold:wing?Role.Width:Role.Shape,hold?p.Position:point);
@@ -98,11 +106,16 @@ namespace Footera
             int choice=-1;
             float best=float.NegativeInfinity;
             Vector2 target=origin;
-            for(int n=0;n<3;n++)
+            var leader=m.Players[team*11];
+            // Better readers search both the inside lane and the space beyond it.
+            int lanes=leader.Edge>.16f?5:3;
+            for(int n=0;n<lanes;n++)
             {
-                float advance=(forward?8:-5)+4*(n-1);
+                float advance=(forward?8:-5)+(n<3?4*(n-1):n==3?-2:2);
+                if(leader.Style==GamePlan.Possession) advance*=.76f;
+                if(leader.Style==GamePlan.Counter && forward) advance+=4;
                 var point=ClampField(new Vector2(sign*Math.Min(limit,origin.X*sign+advance),
-                    origin.Y+side*(n==1?7:11)),2);
+                    origin.Y+side*(n>=3?14:n==1?7:11)),2);
                 if(Vector2.DistanceSquared(origin,point)<25) continue;
                 int i=BestFit(m,team,point,Role.Support);
                 if(i<0) return;
@@ -112,6 +125,12 @@ namespace Footera
                 var next=origin+Limit(m.Players[m.Owner>=0?m.Owner:m.IntendedReceiver].Velocity*arrival,2.6f);
                 float utility=Math.Min(4,Lane(m,team,next,point))*1.4f+Math.Min(6,Space(m,team,point))*.65f
                     -distance*.27f+Vector2.Dot(Unit(point-mate.Position,mate.Facing),mate.Velocity)*.11f;
+                if(leader.Club!=null)
+                {
+                    // Reward a useful next touch, not just a free destination.
+                    var outlet=point+new Vector2(sign*5,-side*2);
+                    utility+=leader.Club.Skill*(Math.Min(4,Space(m,team,outlet))-.16f*Math.Abs(point.Y-mate.Anchor.Y));
+                }
                 // An open outlet can check its run instead of constantly chasing the ball.
                 if(distance<2 && Lane(m,team,next,mate.Position)>2 && Space(m,team,mate.Position)>2.5f &&
                     mate.Position.X*sign<limit) point=mate.Position;

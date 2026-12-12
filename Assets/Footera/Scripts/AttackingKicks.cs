@@ -209,7 +209,7 @@ namespace Footera
                     if(d.Team==p.Team && t>.16f && lateral>reach) risk*=.55f;
                     obstruction=Math.Max(obstruction,risk);
                 }
-                float score=-obstruction*2.8f - Math.Abs(preferred-point.Y)*(.13f+.36f*Math.Abs(aim.Y))
+                float score=-obstruction*(2.8f+p.Edge*2.2f) - Math.Abs(preferred-point.Y)*(.13f+.36f*Math.Abs(aim.Y))
                     + .14f*Math.Min(5,Math.Abs(point.Y-keeper.Position.Y));
                 if(score<=best) continue;
                 best=score; target=point; launch=pace; lift=up;
@@ -217,6 +217,8 @@ namespace Footera
             float excess=Math.Max(0,range-16);
             float error=.20f+excess*excess*.0065f+(1-angle)*.9f+
                 Math.Max(0,2-pressure)*.54f+Math.Max(0,p.Velocity.Length()-5)*.14f;
+            if(p.Club!=null)
+                error=error*(1-p.Edge*.86f)+(1-p.Club.Skill)*(.29f+.025f*range);
             if(superShot) error=error*MatchTuning.PowerShotSpread+.24f*power;
             target.Y+=variation*error*(1-.25f*chance)*(finesse?.67f:1)*(.74f+.47f*power);
             return new Strike{Velocity=Unit(target-m.Ball,p.Facing)*launch,Lift=lift};

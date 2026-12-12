@@ -156,9 +156,9 @@ namespace Footera
                 if(clock<commitment[i] && role!=Roles[i] && role!=Role.Press)
                     utility-=Roles[i]==Role.Mark || Roles[i]==Role.Run?2.8f:1.25f;
                 if(role==Role.Mark && Roles[i]==Role.Screen && Marked[i]==rival) utility+=1.5f;
-                if(role==Role.Mark || role==Role.Cover) utility+=p.Slot<=4?1.6f:p.Slot>=9?-2:0;
-                if(role==Role.Run || role==Role.Overlap) utility+=p.Slot>=9?4:p.Slot<=4?-5:0;
-                if(role==Role.Support && p.Slot<=4 && point.X*p.Attack>12) utility-=8;
+                if(role==Role.Mark || role==Role.Cover) utility+=p.Back?1.6f:p.Forward?-2:0;
+                if(role==Role.Run || role==Role.Overlap) utility+=p.Forward?4:p.Back?-5:0;
+                if(role==Role.Support && p.Back && point.X*p.Attack>12) utility-=8;
                 if(role==Role.Press && p.Tackle.Recovery>.35f) utility-=4;
                 if(utility>best) { best=utility;choice=i; }
             }
@@ -196,7 +196,7 @@ namespace Footera
             sprint=(urgent && gap>12) || ((role==Role.Run || role==Role.Overlap) && gap>36);
             // Players need to see a new delivery before changing course. Continue the previous stride.
             if(m.Owner<0 && (m.IntendedReceiver>=0 || m.BallMode==BallState.Shot) && m.LastTouch!=p.Team &&
-                m.FlightTime<MatchTuning.Reaction+(p.Slot%3)*.014f)
+                m.FlightTime<p.ReadDelay+(p.Slot%3)*.014f)
             {
                 sprint=false;
                 return Limit(pursuitVelocity[id]/MatchTuning.Run,1);

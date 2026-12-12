@@ -276,7 +276,7 @@ namespace Footera
 
         void SetPlayStep(float dt,Commands input)
         {
-            bool cpu=restartTeam==1;
+            bool cpu=restartTeam==1 || SimulateBoth;
             bool penalty=Kick==RestartType.Penalty;
             int keeper=(1-restartTeam)*11;
             bool settled=true;
@@ -427,11 +427,11 @@ namespace Footera
                 if(kind==RestartType.Penalty)
                 {
                     penaltyKeeper=keeper;
-                    if(restartTeam==0)
+                    if(restartTeam==0 || SimulateBoth)
                     {
                         // Read the angle of approach and remember the last penalty, before observing the shot.
                         float approach=Vector2.Dot(p.Velocity,Right);
-                        diveInput=new Vector2(priorSide[0]!=0?priorSide[0]:Math.Sign(approach),0);
+                        diveInput=new Vector2(priorSide[restartTeam]!=0?priorSide[restartTeam]:Math.Sign(approach),0);
                     }
                     priorSide[restartTeam]=Math.Sign(SetAim.X);
                     StartPenaltyDive(Players[keeper]);

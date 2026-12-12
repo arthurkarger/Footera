@@ -812,6 +812,7 @@ namespace Footera.Editor
         [MenuItem("Footera/Run gameplay checks")]
         public static void Run()
         {
+            CheckClubs();
             PassCase(new Vector2(6,0),Vector2.Zero,false);
             PassCase(new Vector2(24,4),Vector2.Zero,false);
             PassCase(new Vector2(12,11),new Vector2(3,1),false);

@@ -74,7 +74,7 @@ namespace Footera
             // Close action is sampled at decision time. Distant runs and cover stay
             // at their last observation until the next look around the pitch.
             bool scan=clock>=plan.NextLook;
-            if(scan) plan.NextLook=clock+(owner.Slot==6 || owner.Slot==7?.28f:.4f);
+            if(scan) plan.NextLook=clock+(owner.Slot==6 || owner.Slot==7?.28f:.4f)-owner.Edge*.32f;
             for(int i=0;i<m.Players.Length;i++)
             {
                 var other=m.Players[i];
@@ -115,7 +115,7 @@ namespace Footera
                 float pressure=Vector2.Distance(p.Position,rival.Position);
                 bool keeper=p.Slot==0;
                 bool urgent=pressure<4 || range<20;
-                plan.NextRead=clock+(urgent?MatchTuning.TeamScan:MatchTuning.TacticalInterval);
+                plan.NextRead=clock+(urgent?MatchTuning.TeamScan:MatchTuning.TacticalInterval)-p.Edge*.062f;
                 Choice best=new Choice{Score=float.NegativeInfinity,To=-1};
                 if(!keeper)
                 {
@@ -131,7 +131,7 @@ namespace Footera
                         observedVelocity[best.To].X*p.Attack>2 && (observedPosition[best.To].X-p.Position.X)*p.Attack>10;
                     float settle=keeper?(breakaway?.42f:.55f):firstLook?.28f:urgent?.39f:.47f;
                     float prepare=best.Action==Play.Shoot?.07f:best.Action==Play.Loft?.15f:.095f;
-                    plan.Ready=Math.Max(settle,age+prepare);
+                    plan.Ready=Math.Max(settle-p.Edge*.15f,age+prepare-p.Edge*.032f);
                 }
                 plan.Pick=best;
                 if(best.Action!=Play.Carry)
@@ -220,7 +220,7 @@ namespace Footera
                     float along=Vector2.Dot(away,dir);
                     if(along<-.5f) continue;
                     float time=Bound(along/7,.09f,.44f);
-                    var future=away+Limit(q.Velocity*time,2.25f);
+                    var future=away+Limit(q.Velocity*(time*(1+p.Edge*.78f)),2.25f);
                     float station=Bound(Vector2.Dot(future,dir),.6f,4.4f);
                     safety=Math.Min(safety,(future-dir*station).Length()-time*.9f);
                 }
@@ -298,6 +298,7 @@ namespace Footera
             var axis=Unit(line,Vector2.UnitX);
             float duration=Math.Min(1.5f,distance/pace);
             float clearance=5;
+            float read=1+m.Players[team*11].Edge*.95f;
             control=8;
             for(int i=(1-team)*11;i<(2-team)*11;i++)
             {
@@ -307,14 +308,14 @@ namespace Footera
                 if(offset.LengthSquared()>(distance+12)*(distance+12)) continue;
                 float along=Vector2.Dot(offset,axis);
                 float time=Bound(along/pace,0,duration);
-                var future=offset+Limit(observedVelocity[i]*Math.Min(.35f,time),2.1f);
+                var future=offset+Limit(observedVelocity[i]*Math.Min(.35f*read,time),2.1f);
                 if(along>.35f && along<distance+1)
                 {
                     float nearest=Bound(Vector2.Dot(future,axis),0,distance);
-                    float step=Bound(time-MatchTuning.Reaction,0,.65f)*2.6f;
+                    float step=Bound(time-MatchTuning.Reaction,0,.65f)*2.6f*read;
                     clearance=Math.Min(clearance,(future-axis*nearest).Length()-step);
                 }
-                control=Math.Min(control,(line-offset-Limit(observedVelocity[i]*Math.Min(.4f,duration),2.5f)).Length()
+                control=Math.Min(control,(line-offset-Limit(observedVelocity[i]*Math.Min(.4f*read,duration),2.5f)).Length()
                     -Math.Max(0,duration-.25f)*1.8f);
             }
             return clearance;
@@ -347,6 +348,24 @@ namespace Footera
                 bool across=Math.Abs(delta.Y)>23 && observedPosition[j].Y*p.Position.Y<0;
                 float benefit=(pressure<2.6f?2.4f:0)+(view<-.4f?-.85f:0);
                 if(counter && gain>5) benefit+=spare?1.55f:.88f;
+                if(!keeper && p.Style==GamePlan.Possession && clear>1.25f && control>2)
+                    benefit+=wall?1.45f:distance<18 && gain>-6?1.1f:across?.6f:0;
+                if(p.Style==GamePlan.Counter && gain>7 && (counter || spare)) benefit+=1.5f;
+                if(p.Style==GamePlan.HighPress && counter && gain>3) benefit+=.78f;
+                if(p.Style==GamePlan.Compact && p.Position.X*sign<0 && gain>9) benefit+=.95f;
+                if(p.Club!=null && clear>1 && control>1)
+                {
+                    // Use the last scan to tell a safe forward turn from a
+                    // receiver about to be trapped with his back to goal.
+                    float room=6;
+                    var exit=point+forward*3;
+                    for(int k=(1-team)*11;k<(2-team)*11;k++)
+                    {
+                        if(m.Players[k].SentOff) continue;
+                        room=Math.Min(room,Vector2.DistanceSquared(exit,observedPosition[k]+observedVelocity[k]*.28f));
+                    }
+                    benefit+=p.Club.Skill*(room*.28f-1)+(gain>5?p.Edge*.9f:0);
+                }
                 if(maker && gain>4) benefit+=.65f;
                 if(Roles[j]==Role.Overlap && gain>1) benefit+=1.15f;
                 if(j==m.LastPasser && age<1.4f) benefit+=wall && gain>1?2.8f:-2.3f;

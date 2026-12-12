@@ -68,7 +68,7 @@ namespace Footera
         {
             target=Ball;
             if(Owner>=0 || (LastTouch==p.Team && intendedReceiver>=0) ||
-                FlightTime<MatchTuning.Reaction || HalfLength+Ball.X*p.Attack>26) return false;
+                FlightTime<p.ReadDelay || HalfLength+Ball.X*p.Attack>26) return false;
             var pos=Ball;
             var vel=BallVelocity;
             var spin=p.ObservedCurve;
@@ -165,7 +165,7 @@ namespace Footera
                 float distance=Vector2.Distance(Ball,p.Position);
                 float difficulty=Bound((BallVelocity.Length()-20)/24,0,1);
                 float delay=distance<9?.16f:.185f;
-                pose.Reaction=delay+.025f*difficulty+.065f*pose.Screen-.046f*pose.Set;
+                pose.Reaction=delay-p.Edge*.09f+.025f*difficulty+.065f*pose.Screen-.046f*pose.Set;
                 pose.ReadAt=0;
                 pose.Tracking=false;
                 pose.Technique=distance<5?KeeperSave.Spread:KeeperSave.None;
@@ -185,7 +185,7 @@ namespace Footera
                 // jump requires time to plant and move both arms overhead.
                 bool lob=height>2.38f && verticalSpeed>1 && HalfLength+p.Position.X*p.Attack>5;
                 if(lob && !p.Jump.Active && time<.38f) pose.Tracking=false;
-                pose.ReadAt=FlightTime+(time>.38f || time==0?.055f:0);
+                pose.ReadAt=FlightTime+(time>.38f || time==0?.055f-p.Edge*.05f:0);
                 pose.Aim=point;
                 pose.AimHeight=height;
                 pose.MeetAt=FlightTime+time;
@@ -287,7 +287,7 @@ namespace Footera
             pose.Reaction=pose.DiveSpan=0;
             pose.Tracking=false;
             if(p.KeeperRecovery<=0) pose.Technique=KeeperSave.None;
-            bool winding=Owner==Selected && ShotPowerPreview>0;
+            bool winding=false;
             float prepared=0;
             if(attacker)
             {
@@ -295,6 +295,9 @@ namespace Footera
                 var line=Unit(goal-Ball,-forward);
                 float alignment=Bound(Vector2.Dot(runner.Facing,line),0,1);
                 float advancing=Bound(Vector2.Dot(runner.Velocity,line)/6,0,1);
+                // A carrier who slows from a set approach may be planting to shoot.
+                // This works on both sides and never inspects the kick controls.
+                winding=alignment>.85f && advancing<.38f && pose.Set>.63f && p.KeeperRead>.2f;
                 prepared=alignment*(winding?1:.42f+.33f*advancing);
             }
             pose.Set+=Bound(prepared-pose.Set,-dt*3,dt*3);
@@ -302,7 +305,7 @@ namespace Footera
             p.KeeperScan-=dt;
             if(p.KeeperScan<=0 || Owner<0 && FlightTime<=dt+.0001f || Owner>=0 && (p.KeeperState==KeeperAction.Sweep || p.KeeperState==KeeperAction.Claim))
             {
-                p.KeeperScan=MatchTuning.TeamScan;
+                p.KeeperScan=MatchTuning.TeamScan-p.Edge*.05f;
                 bool closing=p.KeeperState==KeeperAction.Rush;
                 p.KeeperState=KeeperAction.Set;
                 var travel=Owner>=0?Players[Owner].Velocity:BallVelocity;
@@ -313,7 +316,7 @@ namespace Footera
                 float advance=Bound(4.6f-depth*.16f,1.35f,4)*(1-.45f*angle);
                 if(depth>29) advance=Bound((depth-29)*.13f+1.35f,1.35f,7);
                 if(covered) advance=Math.Max(1.2f,advance-.85f);
-                if(attacker && p.KeeperRead>=MatchTuning.Reaction && Math.Abs(Ball.Y)<12)
+                if(attacker && p.KeeperRead>=p.ReadDelay && Math.Abs(Ball.Y)<12)
                 {
                     var runner=Players[Owner];
                     var path=Unit(goal-Ball,-forward);
@@ -378,7 +381,7 @@ namespace Footera
             var carrier=Players[Owner];
             int id=(1-carrier.Team)*11;
             var keeper=Players[id];
-            if(keeper.KeeperState!=KeeperAction.Rush || keeper.KeeperRead<MatchTuning.Reaction ||
+            if(keeper.KeeperState!=KeeperAction.Rush || keeper.KeeperRead<keeper.ReadDelay ||
                 keeper.KeeperRecovery>0 || keeper.Fallen>0 || keeper.SentOff || Height>.6f ||
                 !InKeeperArea(keeper,Ball) || !InKeeperArea(keeper,keeper.Position)) return false;
             var offset=Ball-keeper.Position;

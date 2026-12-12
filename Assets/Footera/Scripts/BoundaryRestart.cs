@@ -227,7 +227,7 @@ namespace Footera
                 return;
             }
             waitForKick+=dt;
-            bool cpu=Players[boundaryTaker].Team!=0;
+            bool cpu=Players[boundaryTaker].Team!=0 || SimulateBoth;
             if(Boundary==BoundaryKind.Corner)
             {
                 if(waitForKick>12) input=new Commands{Pass=true};

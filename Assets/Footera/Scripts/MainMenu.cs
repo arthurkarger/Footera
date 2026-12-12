@@ -7,7 +7,7 @@ namespace Footera
     {
         internal enum Action { None, Start, Resume, Restart, Leave }
         enum Page { Home, Teams, Preferences, Guide, Credits, Pause, Squad, Restart, Leave, Result }
-        const string VolumeKey="Footera.Menu.Volume", FpsKey="Footera.Menu.Fps", KitKey="Footera.Menu.Kit";
+        const string VolumeKey="Footera.Menu.Volume", FpsKey="Footera.Menu.Fps";
         readonly GlassUI ui=new GlassUI();
         readonly Texture2D stadium=Resources.Load<Texture2D>("Menu/Night");
         readonly string version="OFFLINE     /     v"+Application.version;
@@ -18,17 +18,14 @@ namespace Footera
         Page page,next;
         Action command;
         float W => ui.Width;
-        internal int Kit { get; private set; }
         internal bool InMatch { get; private set; }
         internal bool Finished { get; private set; }
-        internal string Team(int side) => (side^Kit)==0?"Azul":"Coral";
-        Glyph Crest(int side) => (side^Kit)==0?Glyph.Azul:Glyph.Coral;
         internal MainMenu()
         {
             if(Application.isMobilePlatform) Input.simulateMouseWithTouches=true;
             volume=Mathf.Clamp01(PlayerPrefs.GetFloat(VolumeKey,1));
             fps=PlayerPrefs.GetInt(FpsKey,60)==30?30:60;
-            Kit=PlayerPrefs.GetInt(KitKey,0)==1?1:0;
+            LoadClubs();
             AudioListener.volume=volume;
             Application.targetFrameRate=fps;
             LoadSquad();
@@ -81,7 +78,7 @@ namespace Footera
             page=next=value;
             dragging=false;
             opened=Time.unscaledTime;
-            ui.Reset(page==Page.Teams?3:0);
+            ui.Reset(page==Page.Teams?16:0);
         }
 
         internal void Back()
@@ -173,37 +170,6 @@ namespace Footera
             if(ui.Button(new Rect(54,43,174,65),"Voltar",Glyph.Back)) Back();
             ui.Text(new Rect(259,25,W-540,96),name,56,Paper,Face.Display);
             Brand(W-262,46);
-        }
-
-        void Teams()
-        {
-            Header("PARTIDA RÁPIDA");
-            ui.Center(new Rect(55,136,W-110,50),"Escolha sua equipe",26,Paper);
-            float width=(W-226)*.5f;
-            for(int i=0;i<2;i++)
-            {
-                var r=new Rect(i==0?56:W-56-width,209,width,305);
-                bool selected=Kit==i;
-                if(ui.Hit(r,out float hover) && !selected)
-                {
-                    Kit=i;
-                    PlayerPrefs.SetInt(KitKey,i);
-                    PlayerPrefs.Save();
-                    LoadSquad();
-                }
-                r.y-=hover*4;
-                Panel(r);
-                if(selected) Box(r,new Color(1,1,1,.10f),20);
-                Box(r,new Color(1,1,1,selected?.85f:.2f+hover*.45f),20,selected?2:1);
-                ui.Center(new Rect(r.x,r.y+20,width,35),selected?"VOCÊ":"COMPUTADOR",17,Silver);
-                ui.Icon(i==0?Glyph.Azul:Glyph.Coral,r.center.x,r.y+127,108+hover*6,Paper);
-                ui.Center(new Rect(r.x,r.y+183,width,75),i==0?"AZUL":"CORAL",57,Paper,Face.Display);
-                ui.Center(new Rect(r.x,r.y+253,width,34),"4 – 4 – 2",18,Silver);
-                if(selected) ui.Icon(Glyph.Check,r.xMax-40,r.y+39,30,Paper);
-            }
-            ui.Center(new Rect(W*.5f-56,310,112,90),"VS",45,Silver,Face.Display);
-            ui.Text(new Rect(60,565,620,80),"11 × 11     /     4 minutos de bola em jogo",22,Silver);
-            if(ui.Button(new Rect(W-429,565,373,80),"Entrar em campo",Glyph.Play,true)) command=Action.Start;
         }
 
         void SaveVolume(float value)

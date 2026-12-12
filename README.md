@@ -1,10 +1,14 @@
 # Footera
 
-Futebol 3D offline em Unity 6 (6000.0.83f1), C# e URP 17.0.4. Você controla o Azul contra o Coral em uma partida 11 × 11 de quatro minutos de bola em jogo. O relógio do placar representa 90 minutos. O aro amarelo identifica o jogador sob seu controle.
+Futebol 3D offline em Unity 6 (6000.0.83f1), C# e URP 17.0.4. Você escolhe os dois clubes e controla o time da esquerda em uma partida 11 × 11 de quatro minutos de bola em jogo. O relógio do placar representa 90 minutos. O aro amarelo identifica o jogador sob seu controle.
 
 ## Menu principal
 
-A tela inicial usa um carrossel horizontal de seis blocos, com destaque e descrição da opção selecionada. No Android, deslize os blocos ou toque neles; no PC, use as setas, A/D, a roda do mouse ou arraste. Toque novamente na opção selecionada, pressione Enter ou use o botão Jogar/Abrir. Treinamento e Campeonatos estão marcados como futuros modos. O menu salva o volume e o limite de 30 ou 60 FPS. O estádio 3D e os jogadores só são criados ao entrar em campo.
+Em **Jogar agora**, escolha cada lado separadamente. As setas de cima mudam o país e a liga. As de baixo alternam os clubes. O botão central inverte os lados. Toque em Titular ou Reserva para vestir o time de linha. Goleiro mostra uma prévia e mantém a escolha indicada pela marca de seleção.
+
+O menu salva os clubes e uniformes ao entrar em campo, além do volume e do limite de 30 ou 60 FPS. No PC, navegue com setas ou Tab e confirme com Enter. Esc volta ou pausa. O estádio 3D e os jogadores só são criados ao entrar em campo.
+
+Veja os [20 clubes, OVRs, planos e créditos](CLUBES.md).
 
 ## Jogar no Editor
 

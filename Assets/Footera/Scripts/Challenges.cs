@@ -87,7 +87,7 @@ namespace Footera
         void ReadChallenge(int marker)
         {
             var p=Players[marker];
-            if(KeeperDistributing || challengeLock>0 || p.Tackle.ReadTime<MatchTuning.Reaction ||
+            if(KeeperDistributing || challengeLock>0 || p.Tackle.ReadTime<p.ReadDelay ||
                 p.Tackle.Recovery>0 || p.Jump.Active || p.Fallen>0 || p.SentOff) return;
             var runner=Players[Owner];
             var delta=Ball-p.Position;

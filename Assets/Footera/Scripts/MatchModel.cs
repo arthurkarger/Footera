@@ -57,6 +57,12 @@ namespace Footera
         internal int ReadCarrier=-1;
         internal bool KeeperCommitted;
         internal Vector2 KeeperDiveDirection;
+        internal Club Club;
+        internal float Edge => Club==null?0:Club.Skill-.5f;
+        internal float ReadDelay => MatchTuning.Reaction-Edge*.13f;
+        internal GamePlan Style => Club?.Style ?? GamePlan.Balanced;
+        internal bool Back => Slot<=(Club!=null && Club.ThreeBack?3:4);
+        internal bool Forward => Slot==9 || Slot==10 && (Club==null || Club.Shape==Formation.FourFourTwo || Club.Shape==Formation.ThreeFiveTwo);
         public int Attack => Team == 0 ? 1 : -1;
     }
 
@@ -105,20 +111,7 @@ namespace Footera
         Vector2 passPoint, receiveIntent, receiverMomentum;
         uint strikeSeed = 317;
 
-        public MatchModel()
-        {
-            for (int i = 0; i < Players.Length; i++)
-            {
-                var p = new Footballer { Team = i / 11, Slot = i % 11 };
-                int slot = p.Slot;
-                float x = slot == 0 ? -49 : slot <= 4 ? -29 : slot <= 8 ? -10 : 12;
-                float z = slot == 0 ? 0 : slot <= 4 ? (slot - 2.5f) * 14 :
-                    slot <= 8 ? (slot - 6.5f) * 14 : (slot - 9.5f) * 16;
-                p.Anchor = new Vector2(x, z) * p.Attack;
-                Players[i] = p;
-            }
-            NewMatch();
-        }
+        public MatchModel() : this(null,null) { }
 
         public void NewMatch()
         {
@@ -240,8 +233,8 @@ namespace Footera
             if(PreparingPass && intent.ContactIn<=.0001f && Height<.52f) ExecuteIntent(Owner,false,Height);
             protecting = input.Protect && Owner == Selected;
             manualLeft=aim.LengthSquared()>.002f || input.Pressure || input.Tackle || input.Switch ? .16f : manualLeft-dt;
-            bool manualDefense=!Attacking && (manualLeft>0 || selectLock>0 || penaltyKeeper==0 || AerialChance);
-            int manualId=Attacking || manualDefense ? Selected : -1;
+            bool manualDefense=!SimulateBoth && !Attacking && (manualLeft>0 || selectLock>0 || penaltyKeeper==0 || AerialChance);
+            int manualId=!SimulateBoth && (Attacking || manualDefense) ? Selected : -1;
             brain.Plan(this,dt,manualDefense?Selected:-1,Owner>=0 && Owner==manualId);
             if(Owner>=0 && Owner!=manualId) protecting=brain.ProtectCarry(Owner);
             ObserveRun(dt);
@@ -501,7 +494,7 @@ namespace Footera
             RecordOnTarget(team);
             Goals[team]++;
             State = Phase.Celebrating;
-            Notice = team == 0 ? "Gol do Azul!" : "Gol do Coral!";
+            Notice = Side(team)==null?"Gol!":"Gol!  "+Side(team).Name;
             Owner = intendedReceiver = -1;
             intent = default;
             protecting = false;
@@ -632,7 +625,7 @@ namespace Footera
                 }
                 var foot=p.Position+direction*(.42f+.22f*Bound(p.Velocity.Length()/8,0,1));
                 var desired=p.Velocity+Limit((foot-Ball)*10,6);
-                BallVelocity=Vector2.Lerp(BallVelocity,desired,Bound(dt*21,0,1));
+                BallVelocity=Vector2.Lerp(BallVelocity,desired,Bound(dt*(21+p.Edge*16),0,1));
                 Ball=ClampField(Ball+BallVelocity*dt,BallRadius);
                 Height=Math.Max(BallRadius,Height-dt*6);
             }
@@ -704,7 +697,7 @@ namespace Footera
                     var normal = Unit(Ball - Vector2.Lerp(p.PreviousPosition,p.Position,fraction),-Unit(BallVelocity,p.Facing));
                     BallVelocity=(BallVelocity-2*Vector2.Dot(BallVelocity,normal)*normal)*MatchTuning.Deflection;
                     verticalSpeed = Math.Max(.8f,Math.Abs(verticalSpeed)*.30f);
-                    bool deliberate = p.Slot != 0 && p.Team != LastTouch && FlightTime >= MatchTuning.Reaction &&
+                    bool deliberate = p.Slot != 0 && p.Team != LastTouch && FlightTime >= p.ReadDelay &&
                         (leg || p.Tackle.Active || fastShot && Vector2.Dot(p.Facing,normal)>.35f);
                     if (deliberate)
                     {
@@ -877,7 +870,7 @@ namespace Footera
             // Absorb glancing contacts more than a pass running straight into the feet.
             var incoming=BallVelocity-p.Velocity;
             float direct=Bound(Vector2.Dot(Unit(incoming,Vector2.Zero),Unit(p.Position-Ball,p.Facing)),0,1);
-            BallVelocity=p.Velocity+Limit(incoming*MatchTuning.CushionRetention,3+4*direct);
+            BallVelocity=p.Velocity+Limit(incoming*(MatchTuning.CushionRetention-p.Edge*.34f),(3+4*direct)*(1-p.Edge*.62f));
             p.Dribble.Begin();
             pokedFrom=-1;
             receiveTime = MatchTuning.CushionTime;
@@ -919,6 +912,7 @@ namespace Footera
                 passPoint=ClampField(mate.Position+Limit(lead,travel*6),.85f);
                 passDuration=Math.Max(charge>0?1.19f-.24f*charge:.15f,Vector2.Distance(Ball,passPoint)/pace);
             }
+            passPoint=PlacePass(p,passPoint,through || loft);
             float distance = Vector2.Distance(Ball,passPoint);
             passElapsed = FlightTime = 0;
             p.Facing = Unit(passPoint-Ball,p.Facing);
@@ -953,8 +947,7 @@ namespace Footera
             ResetDelivery();
             var p = Players[id];
             power = Bound(power <= 0 ? .35f : power, .15f, 1);
-            strikeSeed = unchecked(strikeSeed * 1664525u + 1013904223u);
-            float variation = (strikeSeed >> 8) / 8388607.5f - 1;
+            float variation=Variation();
             var strike = AttackingKicks.Finish(this,id,aim,power,low,finesse,chip,variation,superShot);
             BallVelocity = strike.Velocity;
             verticalSpeed = strike.Lift;

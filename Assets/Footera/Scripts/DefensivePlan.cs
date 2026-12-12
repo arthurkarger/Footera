@@ -14,6 +14,8 @@ namespace Footera
         // Compare reachable points along the observed trajectory, including loose balls and parries.
         int Race(MatchModel m,int team,out Vector2 target)
         {
+            var reader=m.Players[team*11];
+            int samples=reader.Club==null?path.Length:Math.Min(path.Length,6+(int)(reader.Club.Skill*6));
             int winner=-1;
             float best=float.PositiveInfinity;
             target=PressurePoint;
@@ -23,15 +25,15 @@ namespace Footera
                 var p=m.Players[i];
                 float cost=p.Tackle.Recovery*.33f+(Presser[team]==i?-.11f:0);
                 if(i==m.LastPasser && m.FlightTime<.13f) cost+=.16f;
-                for(int n=0;n<path.Length;n++)
+                for(int n=0;n<samples;n++)
                 {
                     float seconds=(n+1)*SampleStep;
-                    if(heights[n]>2.25f && n<path.Length-1) continue;
+                    if(heights[n]>2.25f && n<samples-1) continue;
                     var delta=path[n]-p.Position;
                     float closing=Vector2.Dot(p.Velocity,Unit(delta,p.Facing));
                     float ramp=(MatchTuning.Sprint-closing)/MatchTuning.Acceleration;
                     float distance=Math.Max(0,delta.Length()-.52f);
-                    float read=m.LastTouch!=team ? Math.Max(0,MatchTuning.Reaction-m.FlightTime):0;
+                    float read=m.LastTouch!=team ? Math.Max(0,p.ReadDelay-m.FlightTime):0;
                     float lost=read*(1-Bound(closing/MatchTuning.Sprint,0,1));
                     float eta=distance/MatchTuning.Sprint+Math.Min(ramp*.5f,distance*.15f)+lost;
                     float score=Math.Max(seconds,eta)+cost+Math.Max(0,eta-seconds)*.5f;
@@ -45,7 +47,7 @@ namespace Footera
         // Only leave the line to block a shot we have seen and can actually reach.
         void BlockLane(MatchModel m,int team)
         {
-            if(m.FlightTime<MatchTuning.Reaction) return;
+            if(m.FlightTime<m.Players[team*11].ReadDelay) return;
             float speed=m.BallVelocity.Length();
             if(speed<4) return;
             var axis=m.BallVelocity/speed;
@@ -84,7 +86,7 @@ namespace Footera
                 // observed route. Penalise trailing runs and hard changes of direction.
                 var runner=m.Players[m.Owner];
                 float horizon=Bound(Vector2.Distance(p.Position,m.Ball)/14,.10f,.52f);
-                var future=m.Ball+Limit(runner.Velocity*horizon,4);
+                var future=m.Ball+Limit(runner.Velocity*(horizon*(1+p.Edge*.84f)),4);
                 var gap=future+toward*.6f-p.Position;
                 float distance=gap.Length();
                 float approach=Vector2.Dot(p.Velocity,Unit(gap,p.Facing));
@@ -107,6 +109,9 @@ namespace Footera
             var goal=new Vector2(-HalfLength*sign,0);
             var toward=Unit(goal-m.Ball,new Vector2(-sign,0));
             float depth=HalfLength+m.Ball.X*sign;
+            var leader=m.Players[team*11];
+            bool high=leader.Style==GamePlan.HighPress && depth>32;
+            bool low=leader.Style==GamePlan.Compact && depth>22;
             bool box=protectingBox[team];
             bool exposed=localCount[team]<localCount[1-team];
             bool shot=m.BallMode==BallState.Shot;
@@ -116,7 +121,7 @@ namespace Footera
             {
                 if(!shot)
                 {
-                    if(m.Crossing && m.HighBall && m.FlightTime>=MatchTuning.Reaction)
+                    if(m.Crossing && m.HighBall && m.FlightTime>=leader.ReadDelay)
                     {
                         // Follow the observed descent, not the passer's selected teammate.
                         engage=ClampField(m.DropPoint,.65f);
@@ -162,6 +167,11 @@ namespace Footera
                     var lane=Unit(m.Players[outlet].Position-m.Ball,toward);
                     engage=m.Ball+Unit(toward+lane,toward)*6;
                 }
+                else if(low && depth>48 && distance>5 && !help)
+                {
+                    // Delay in front of the block instead of chasing the centre backs.
+                    engage=m.Ball+toward*Math.Min(9,3+(depth-48)*.22f);
+                }
                 else if(help)
                 {
                     var side=new Vector2(-toward.Y,toward.X);
@@ -187,7 +197,7 @@ namespace Footera
             {
                 var runner=m.Players[carrier];
                 float rush=Bound(Vector2.Dot(runner.Velocity,toward)/8,0,1);
-                front=Vector2.Lerp(front,m.Ball+Limit(runner.Velocity*.44f,3.45f),rush);
+                front=Vector2.Lerp(front,m.Ball+Limit(runner.Velocity*(.44f+leader.Edge*.32f),3.45f),rush);
             }
             var centre=Vector2.Lerp(front,goal,Bound(5.6f/Math.Max(1,Vector2.Distance(front,goal)),.13f,.56f));
             centre.Y=Bound(centre.Y*.78f,-14,14);
@@ -221,18 +231,21 @@ namespace Footera
                 danger[i]=float.NegativeInfinity;
                 if(q.SentOff || q.Fallen>0 || i==m.Owner) continue;
                 if(m.Owner<0 && Vector2.DistanceSquared(engage,q.Position)<4) continue;
-                var ahead=q.Position+Limit(q.Velocity*.36f,2.6f);
+                var ahead=q.Position+Limit(q.Velocity*(.36f+leader.Edge*.38f),2.6f);
                 float toGoal=Vector2.Distance(ahead,goal);
                 float toBall=Vector2.Distance(ahead,m.Ball);
-                if(toGoal>33 && toBall>22) continue;
+                if(toGoal>33 && toBall>(high?26:22)) continue;
                 float run=Vector2.Dot(q.Velocity,Unit(goal-ahead,q.Facing));
                 float unguarded=Bound(Vector2.DistanceSquared(centre,ahead)*.08f,0,3);
                 danger[i]=33-toGoal*.72f-toBall*.28f+run*.78f-Math.Abs(ahead.Y)*.14f+
                     unguarded+(toGoal<16?7:0);
+                if(high && toBall<16 && toGoal>30) danger[i]+=6;
+                if(leader.Club!=null && run>1.5f && toGoal<30)
+                    danger[i]+=leader.Club.Skill*Math.Min(6,run);
             }
             for(int i=team*11+1;i<team*11+11;i++)
                 if(!reserved[i] && Marked[i]>=0 && clock<commitment[i]) danger[Marked[i]]+=3;
-            int remaining=box || exposed?3:2;
+            int remaining=box || exposed || high?3:2;
             while(remaining>0)
             {
                 int rival=-1;
@@ -243,9 +256,9 @@ namespace Footera
                 danger[rival]=float.NegativeInfinity;
                 var q=m.Players[rival];
                 float sprint=Bound(Vector2.Dot(q.Velocity,Unit(goal-q.Position,toward))/8,0,1);
-                var projected=q.Position+Limit(q.Velocity*(.24f+.2f*sprint),3.25f);
+                var projected=q.Position+Limit(q.Velocity*(.24f+.2f*sprint+leader.Edge*.32f),3.25f);
                 var inside=Unit(goal-projected,new Vector2(-sign,0));
-                var spot=projected+inside*(box?1.1f:1.65f);
+                var spot=projected+inside*((box?1.1f:high?1.28f:1.65f)-leader.Edge*.72f);
                 // Deny a direct pass to a stationary outlet while staying goal-side.
                 var passLine=Unit(m.Ball-projected,inside);
                 if(!box && Vector2.Dot(passLine,inside)>.15f)
@@ -275,11 +288,13 @@ namespace Footera
                 var p=m.Players[i];
                 bool recover=Phases[team]==TeamPhase.Recover || (p.Position.X-m.Ball.X)*sign>1;
                 if(!Reconsider(i,changed) && (Roles[i]==Role.Shape || Roles[i]==Role.Recover)) continue;
-                float line=p.Slot<=4?14:p.Slot<=8?4:-9;
+                float line=p.Back?14:p.Forward?-9:4;
+                if(p.Club!=null && !p.Back && !p.Forward)
+                    line-=Bound((p.Anchor.X*sign+8)*.44f,-5,6);
                 float baseDepth=Bound(depth*.68f+7,7,54);
-                float station=Bound(baseDepth-line,4,63);
-                float width=exposed?.59f:.71f;
-                if(p.Slot<=4 && carrier>=0)
+                float station=Bound(baseDepth-line+(high?6:low?-6:0),4,high?70:63);
+                float width=low?.54f:exposed?.59f:.71f;
+                if(p.Back && carrier>=0)
                 {
                     // Drop the line together when a wide runner can get in behind.
                     float drop=Bound(Vector2.Dot(m.Players[carrier].Velocity,toward)*.65f,0,4);
@@ -323,8 +338,8 @@ namespace Footera
             {
                 if(reserved[i]) continue;
                 var p=m.Players[i];
-                float station=p.Slot>=9?line+24:p.Slot<=4?line+8:line+14;
-                float width=p.Anchor.Y*(p.Slot>=9?1.35f:.82f)+shift;
+                float station=p.Forward?line+24:p.Back?line+8:line+14;
+                float width=p.Anchor.Y*(p.Forward?1.35f:.82f)+shift;
                 var target=goal+new Vector2(sign*station,width);
                 Assign(i,(p.Position.X-target.X)*sign>5?Role.Recover:Role.Shape,target);
             }

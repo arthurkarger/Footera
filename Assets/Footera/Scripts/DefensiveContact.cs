@@ -160,7 +160,7 @@ namespace Footera
             var incoming=Unit(-delta,p.Facing);
             float front=Vector2.Dot(p.Facing,incoming);
             if(front<.16f) return false;
-            float progress=Bound((FlightTime-.065f)/MatchTuning.Reaction,0,1);
+            float progress=Bound((FlightTime-.065f)/p.ReadDelay,0,1);
             var lane=offset+delta*Bound(-Vector2.Dot(offset,delta)/Math.Max(.00001f,delta.LengthSquared()),0,4);
             float alignment=Bound((front-.16f)*1.65f,0,1);
             float balance=1-.36f*Bound(p.Velocity.LengthSquared()/72,0,1);
@@ -236,7 +236,7 @@ namespace Footera
             LoseBalance(runner,normal,point);
             if(arrival<10 && Vector2.DistanceSquared(p.Velocity,BallVelocity)<110 &&
                 p.Tackle.Recovery<=0 && Vector2.Dot(p.Facing,normal)>.12f &&
-                p.Tackle.ReadTime>=MatchTuning.Reaction && Vector2.DistanceSquared(point,p.Position)<.49f)
+                p.Tackle.ReadTime>=p.ReadDelay && Vector2.DistanceSquared(point,p.Position)<.49f)
             {
                 p.Motion.Mark(MotionKind.Intercept,point,Height);
                 p.ReceivePose=.2f;

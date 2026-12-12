@@ -54,15 +54,15 @@ namespace Footera
             if(menuEar) menuEar.SetActive(false);
             menu.ReleaseBackdrop();
             if(Application.isMobilePlatform) Input.multiTouchEnabled=true;
-            match=new MatchModel();
+            match=new MatchModel(menu.ClubAt(0),menu.ClubAt(1),unchecked((uint)System.Environment.TickCount));
             material=new Material(kitShader) {name="Footera · campo e uniformes"};
-            art=new PitchArt(material,transform);
+            art=new PitchArt(material,transform,menu);
             var controller=Resources.Load<RuntimeAnimatorController>("PlayerMotion");
             if(!controller) throw new System.InvalidOperationException("Player animation controller missing. Run Footera > Initialize project.");
             for(int i=0;i<players.Length;i++)
             {
                 var p=match.Players[i];
-                var kit=art.Kits[(p.Team^menu.Kit)+(p.Slot==0?2:0)];
+                var kit=art.Kits[p.Team+(p.Slot==0?2:0)];
                 players[i]=new PlayerAnimator(menu.Team(p.Team)+" "+(p.Slot+1),transform,kit,material,controller,i);
             }
             official=new PlayerAnimator("Árbitro",transform,art.Kits[4],material,controller,22);
@@ -112,7 +112,7 @@ namespace Footera
             pause.Restore();
             menu.CloseReport();
             if(!restart) return;
-            match=new MatchModel();
+            match=new MatchModel(menu.ClubAt(0),menu.ClubAt(1),unchecked((uint)System.Environment.TickCount));
             audio.Reset(match);
             accumulated=setView=0;
             focus=followSpeed=Vector3.zero;
@@ -294,6 +294,7 @@ namespace Footera
         {
             pause.Restore();
             menu?.ReleaseBackdrop();
+            menu?.DisposePreviews();
             audio?.Dispose();
             official?.Dispose();
             controls.Dispose();

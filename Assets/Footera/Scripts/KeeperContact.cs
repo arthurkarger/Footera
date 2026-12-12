@@ -163,7 +163,7 @@ namespace Footera
                 p.Jump.Height>.1f && Vector2.Dot(normal,p.Facing)>.55f;
             bool stretched=offset>.89f || Height>(elevated?2.10f:1.93f)+p.Jump.Height;
             bool pressured=aerial && BoxSpace(p.Team,Ball)<1.85f;
-            bool ready=(shot?pose.Reaction>0 && FlightTime>=pose.Reaction:FlightTime>=MatchTuning.Reaction) &&
+            bool ready=(shot?pose.Reaction>0 && FlightTime>=pose.Reaction:FlightTime>=p.ReadDelay) &&
                 (p.KeeperRecovery<=.16f || dive);
             bool front=Vector2.Dot(normal,p.Facing)>0 || part==KeeperPart.Glove;
             float catchSpeed=dive?12:elevated?18.5f:aerial?17:18;
@@ -175,6 +175,7 @@ namespace Footera
                 if(Vector3.DistanceSquared(local,pose.Left)<.20f && Vector3.DistanceSquared(local,pose.Right)<.20f &&
                     Math.Abs(p.Velocity.Y)<1.9f && Height<1.7f) catchSpeed=24.5f;
             }
+            catchSpeed+=p.Edge*4;
             bool gather=ready && front && !pressured && !stretched && speed<catchSpeed &&
                 Math.Abs(verticalSpeed)<7 && (part==KeeperPart.Glove || offset<.58f);
             p.KeeperDiveLeft=0;

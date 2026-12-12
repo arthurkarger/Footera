@@ -98,7 +98,7 @@ namespace Footera
             int id=Owner;
             var taker=Players[id];
             int sign=taker.Attack, side=Math.Sign(Ball.Y);
-            bool cpu=taker.Team!=0;
+            bool cpu=taker.Team!=0 || SimulateBoth;
             if(cpu && input.Switch)
                 Selected=Nearest(0,new Vector2(-44,side*3),Selected,true);
             if(cpu && input.Move.LengthSquared()>.02f)
@@ -231,6 +231,7 @@ namespace Footera
         void Deliver(int id,int target,Vector2 point,float seconds,float arrival,float curve,bool cross,MotionKind motion)
         {
             var p=Players[id];
+            if(cross) point=PlacePass(p,point,true);
             var line=point-Ball;
             float t=Math.Max(.12f,seconds);
             bool air=arrival>BallRadius || Height>BallRadius+.1f;
