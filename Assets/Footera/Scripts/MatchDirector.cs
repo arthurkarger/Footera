@@ -30,16 +30,28 @@ namespace Footera
         const float Tick=1f/60f;
 
         MainMenu menu;
+        MenuSoundtrack soundtrack;
+        GameObject menuEar;
         readonly PauseFrame pause=new PauseFrame();
 
         void Awake()
         {
             menu = new MainMenu();
             menu.PrepareBackdrop();
+            if(!FindAnyObjectByType<AudioListener>())
+            {
+                menuEar=new GameObject("Menu Audio Listener");
+                menuEar.transform.SetParent(transform,false);
+                menuEar.AddComponent<AudioListener>();
+            }
+            soundtrack=MenuSoundtrack.Ensure();
+            soundtrack.SetMenu(true);
         }
 
         void BeginMatch()
         {
+            soundtrack?.SetMenu(false);
+            if(menuEar) menuEar.SetActive(false);
             menu.ReleaseBackdrop();
             if(Application.isMobilePlatform) Input.multiTouchEnabled=true;
             match=new MatchModel();
