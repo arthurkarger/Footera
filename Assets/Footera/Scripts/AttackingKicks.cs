@@ -34,10 +34,21 @@ namespace Footera
                 if(charge>0) pace+=6*(charge-.53f);
                 if(driven) pace+=MatchTuning.DrivenBoost;
                 float travel=Math.Max(.10f,range/pace);
-                var centre=mate.Position+Limit(mate.Velocity*travel*.82f,travel*7);
+                // Re-evaluate travel to the moving target, especially on passes up the line.
+                var leadVelocity=Limit(mate.Velocity*.92f,8.5f);
+                var centre=mate.Position+leadVelocity*travel;
+                for(int step=0;step<2;step++)
+                {
+                    travel=Math.Max(.10f,Vector2.Distance(m.Ball,centre)/pace);
+                    centre=mate.Position+leadVelocity*travel;
+                }
                 var axis=Unit(centre-m.Ball,aim);
                 var side=new Vector2(-axis.Y,axis.X);
-                float preference=Vector2.Dot(aim,axis)*(directed?36:17)-Math.Abs(range-ideal)*.65f;
+                // The stick points at the teammate. Lead and lane safety refine the delivery.
+                float alignment=Vector2.Dot(aim,Unit(mate.Position-m.Ball,axis));
+                float preference=directed ? 42*alignment+13*Vector2.Dot(aim,axis) : 17*Vector2.Dot(aim,axis);
+                preference-=Math.Abs(range-ideal)*.65f;
+                if(mate.Fallen>0) preference-=80;
                 if(range<2 || (mate.Slot==0 && p.Slot>4)) preference-=12;
                 for(int lane=-1;lane<=1;lane++)
                 {
@@ -70,7 +81,7 @@ namespace Footera
         {
             if(loft) return Math.Max(1.30f-.23f*charge,range/(15+charge*10));
             // Solve s = arrivalSpeed * t + drag * t²/2 backwards from the meeting point.
-            float arrivalSpeed = Bound(9 + range*.18f, MatchTuning.ThroughArrivalMin, MatchTuning.ThroughArrivalMax);
+            float arrivalSpeed = Bound(10.5f + range*.18f, MatchTuning.ThroughArrivalMin, MatchTuning.ThroughArrivalMax);
             if(charge>0) arrivalSpeed+=4*(charge-.48f);
             return Math.Max(.22f, 2*range/(arrivalSpeed +
                 (float)Math.Sqrt(arrivalSpeed*arrivalSpeed + 2*MatchTuning.RollDrag*range)));
@@ -130,9 +141,10 @@ namespace Footera
                     }
                     float gain=Vector2.Dot(point-runner.Position,forward);
                     float ideal=charge>0?(loft?17:10)+charge*20:20;
-                    float score=19*Vector2.Dot(aim,axis)+4*safety+.36f*gain+
+                    float score=(loft?19:24)*Vector2.Dot(aim,axis)+4*safety+.36f*gain+
                         .32f*Vector2.Dot(runner.Velocity,heading)-.30f*Math.Abs(distance-ideal)
                         - Math.Abs(lane)*1.2f - Math.Max(0,-line.X*p.Attack)*.8f;
+                    if(runner.Fallen>0) score-=80;
                     if(score<=best) continue;
                     best=score; plan=new Run{Player=i,Point=point,Seconds=seconds};
                 }

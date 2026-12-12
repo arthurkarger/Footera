@@ -8,7 +8,7 @@ namespace Footera
     {
         public float Phase, Shield;
         public int TouchFoot;
-        float touchSide,rollResistance,touchAge;
+        float touchSide,rollResistance,touchAge,lastSpeed;
         bool firstTouch,pushing;
 
         public void Begin() { this=default; firstTouch=true; }
@@ -21,8 +21,9 @@ namespace Footera
             float speed=velocity.Length();
             float alignment=Vector2.Dot(Unit(velocity,Vector2.Zero),Unit(stick,Vector2.Zero));
             float running=Bound((speed-3)/5.4f,0,1);
-            float traction=34-15*running;
-            if(amount<.02f) traction=42-11*running;
+            float traction=36-15*running;
+            if(amount<.02f || (alignment>=.65f && desired.LengthSquared()<velocity.LengthSquared()))
+                traction=62-7*running;
             else if(alignment<.65f)
             {
                 // Plant and shed speed before driving in the new direction.
@@ -71,7 +72,10 @@ namespace Footera
             touchAge+=dt;
             bool cutTouch=pace<.70f && touchAge>=MatchTuning.TightTouchInterval &&
                 Vector2.Dot(Unit(m.BallVelocity,p.Facing),p.Facing)<.78f;
-            bool strike=(firstTouch || step || cutTouch) && reachable && speed>.25f;
+            // A stopping touch cancels the long stride as soon as the carrier plants.
+            bool braking=lastSpeed-speed>dt*12;
+            lastSpeed=speed;
+            bool strike=!braking && (firstTouch || step || cutTouch) && reachable && speed>.25f;
             if(strike)
             {
                 touchAge=0;
@@ -98,13 +102,13 @@ namespace Footera
                 pushing=true;
             }
             bool turn=Vector2.Dot(Unit(m.BallVelocity,p.Facing),p.Facing)<.82f;
-            if(turn || speed<.40f || offset.LengthSquared()>1.22f*1.22f ||
+            if(turn || braking || speed<.40f || offset.LengthSquared()>1.22f*1.22f ||
                 Vector2.Dot(offset,p.Facing)<toe-.10f) pushing=false;
             if(pushing) m.BallVelocity-=Limit(m.BallVelocity,rollResistance*dt);
             else
             {
                 var target=p.Velocity+Limit(error*10,5.2f);
-                m.BallVelocity+=Limit(target-m.BallVelocity,dt*55);
+                m.BallVelocity+=Limit(target-m.BallVelocity,dt*(braking || turn?94:55));
             }
             firstTouch=false;
             m.Ball=ClampField(m.Ball+m.BallVelocity*dt,BallRadius);

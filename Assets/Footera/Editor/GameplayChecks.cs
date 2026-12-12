@@ -350,6 +350,80 @@ namespace Footera.Editor
             return lateral;
         }
 
+        static void CheckGroundControl()
+        {
+            var m=Fixture(new Vector2(12,0),new Vector2(9.6f,0));
+            m.Step(Tick,new Commands{Pass=true,Move=Vector2.UnitX});
+            m.Step(Tick,default);
+            Require(m.IntendedReceiver==10 && m.PassTimeLeft<.72f,"prompt pass into a full-speed run");
+            for(int i=0;i<50 && m.Owner<0;i++) m.Step(Tick,new Commands{Move=Vector2.UnitY});
+            Require(m.Owner==10 && m.Selected==10,"lateral input preserves reception in stride");
+
+            m=Fixture(new Vector2(-20,22),Vector2.Zero);
+            for(int i=0;i<60;i++) m.Step(Tick,new Commands{Move=Vector2.UnitX,Sprint=true});
+            var carrier=m.Players[9];
+            float start=carrier.Position.X;
+            for(int i=0;i<12;i++) m.Step(Tick,default);
+            Require(carrier.Velocity.Length()<.05f && carrier.Position.X-start<.68f &&
+                Vector2.Distance(carrier.Position,m.Ball)<.85f,"sprint stop brings the ball under control");
+
+            foreach(float gap in new[]{.45f,1.2f})
+            {
+                m=Fixture(new Vector2(-3.5f,gap),Vector2.Zero);
+                m.Players[10].Facing=Vector2.UnitX;
+                m.Players[9].Position=new Vector2(-12,0);
+                m.Players[20].Position=Vector2.Zero;
+                m.Players[21].Position=new Vector2(-13,0);
+                m.Ball=new Vector2(-.6f,0);
+                m.Owner=20;
+                m.Selected=10;
+                m.Pass(20,-Vector2.UnitX);
+                for(int n=0;n<12 && m.Owner<0;n++) m.Step(Tick,new Commands{Move=Vector2.UnitX*.07f});
+                Require(gap<1 ? m.Owner==10 : m.Owner<0 && m.Ball.X< -5,
+                    "short pass can be intercepted only within reach");
+            }
+        }
+
+        static void CheckDefenderSwitch()
+        {
+            var m=Fixture(new Vector2(3,0),Vector2.Zero);
+            m.Owner=20;
+            m.LastTouch=1;
+            m.Players[20].Position=Vector2.UnitX;
+            m.Players[9].Position=new Vector2(-10,0);
+            m.Players[8].Position=new Vector2(0,1);
+            m.Players[8].Fallen=.5f;
+            m.Step(Tick,new Commands{Pressure=true});
+            Require(m.Selected==9,"pressure stays with the controlled defender");
+            m.Step(Tick,new Commands{Switch=true});
+            Require(m.Selected==10,"manual switch skips a fallen defender");
+            m.Players[9].Position=new Vector2(-1,0);
+            m.Players[10].Position=new Vector2(10,0);
+            m.Step(Tick,default);
+            Require(m.Selected==10,"automatic switch respects manual choice");
+            m.Players[10].Fallen=.5f;
+            m.Step(Tick,default);
+            Require(m.Selected==9,"unavailable defender releases selection lock");
+
+            m=Fixture(new Vector2(3,0),Vector2.Zero);
+            m.Owner=20;
+            m.LastTouch=1;
+            m.Players[20].Position=Vector2.UnitX;
+            m.Players[9].Position=new Vector2(-10,0);
+            m.Step(Tick,default);
+            Require(m.Selected==10,"idle control follows the better placed defender");
+            m.Players[9].Position=new Vector2(-1,0);
+            m.Players[10].Position=new Vector2(6,0);
+            m.Step(Tick,default);
+            Require(m.Selected==10,"a single frame cannot reverse the automatic change");
+
+            Commands queued=default;
+            queued.Queue(new Commands{Tackle=true,Sprint=true,Move=Vector2.UnitX});
+            queued.Queue(default);
+            Require(queued.Tackle && queued.Sprint && queued.Move==Vector2.UnitX,
+                "a slide between simulation ticks retains its direction and modifier");
+        }
+
         static void CheckCollectiveAI()
         {
             var m=Fixture(new Vector2(14,4),Vector2.Zero);
@@ -754,6 +828,8 @@ namespace Footera.Editor
             foreach(float angle in new[]{45f,90f,180f})
                 Require(CheckCut(angle,false)<CheckCut(angle,true),"close control turns faster than sprint");
             CheckLateDirection();
+            CheckGroundControl();
+            CheckDefenderSwitch();
             CheckFirstTimeChain();
             MovingTouch(false,1);
             Require(MovingTouch(true,1)>MovingTouch(true,-1)+.12f,"manual adjustment changes through-ball approach");
