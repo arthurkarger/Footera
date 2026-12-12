@@ -172,7 +172,14 @@ namespace Footera
                     var cover=Players[Nearest(p.Team,Ball,-1,true)];
                     bool protectedLane=Vector2.Dot(cover.Position-Ball,forward)<0 &&
                         Vector2.DistanceSquared(cover.Position,Ball)<(closing?5:10);
-                    if(!protectedLane && (depth<14 || Players[Owner].Velocity.X*p.Attack< -2))
+                    var runner=Players[Owner];
+                    var toBall=Unit(Ball-p.Position,forward);
+                    bool closingBall=Vector2.Dot(runner.Velocity,toBall)<-1.5f;
+                    bool exposedTouch=Vector2.Dot(Ball-runner.Position,toBall)<-.20f;
+                    bool reachable=Arrival(p,Ball,MatchTuning.SweepSpeed,.55f) <
+                        Math.Max(.24f,depth/Math.Max(5,runner.Velocity.Length())+.12f);
+                    if(!protectedLane && (depth<10 || (depth<14 && reachable) ||
+                        (closingBall && exposedTouch && reachable) || (closing && depth<15)))
                     {
                         p.KeeperState=KeeperAction.Rush;
                         advance=Bound(depth*.51f+1.5f,advance,8.4f);
