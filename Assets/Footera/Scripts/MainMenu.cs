@@ -18,6 +18,10 @@ namespace Footera
         Page page,next;
         Action command;
         float W => ui.Width;
+        internal Texture Stadium => stadium;
+        internal bool Live { get; set; }
+        internal float Dissolve { get; set; }
+        internal bool HomeVisible => !InMatch && next==Page.Home;
         internal bool InMatch { get; private set; }
         internal bool Finished { get; private set; }
         internal MainMenu()
@@ -105,11 +109,12 @@ namespace Footera
             var full=new Rect(0,0,Screen.width,Screen.height);
             if(Event.current.type==EventType.Repaint)
             {
-                if(!InMatch && stadium)
+                bool live=Live && !InMatch && page==Page.Home;
+                if(!live && !InMatch && stadium)
                     GUI.DrawTexture(full,page!=Page.Home && frost?(Texture)frost:stadium,ScaleMode.ScaleAndCrop);
                 if(InMatch && frozen) GUI.DrawTexture(full,frozen,ScaleMode.ScaleAndCrop);
-                float dim=InMatch?.56f:page==Page.Home?.09f:.56f;
-                Box(full,new Color(.012f,.019f,.03f,dim));
+                float dim=live?Dissolve:InMatch?.56f:page==Page.Home?.09f:.56f;
+                if(dim>0) Box(full,new Color(.012f,.019f,.03f,dim));
             }
             float t=Mathf.SmoothStep(0,1,Mathf.Clamp01((Time.unscaledTime-opened)/.18f));
             ui.Begin(t);

@@ -30,6 +30,7 @@ namespace Footera
         const float Tick=1f/60f;
 
         MainMenu menu;
+        MenuCinema cinema;
         MenuSoundtrack soundtrack;
         GameObject menuEar;
         readonly PauseFrame pause=new PauseFrame();
@@ -38,6 +39,8 @@ namespace Footera
         {
             menu = new MainMenu();
             menu.PrepareBackdrop();
+            cinema=MenuCinema.Create(transform,menu.Stadium);
+            menu.Live=cinema!=null;
             if(!FindAnyObjectByType<AudioListener>())
             {
                 menuEar=new GameObject("Menu Audio Listener");
@@ -50,6 +53,9 @@ namespace Footera
 
         void BeginMatch()
         {
+            cinema?.Dispose();
+            cinema=null;
+            menu.Live=false;
             soundtrack?.SetMenu(false);
             if(menuEar) menuEar.SetActive(false);
             menu.ReleaseBackdrop();
@@ -133,6 +139,11 @@ namespace Footera
             {
                 if(menu.InMatch) pause.FinishCapture();
                 if(Input.GetKeyDown(KeyCode.Escape)) menu.Back();
+                if(cinema!=null)
+                {
+                    cinema.Update(menu.HomeVisible,Time.unscaledDeltaTime);
+                    menu.Dissolve=cinema.Fade;
+                }
                 switch(menu.Consume())
                 {
                     case MainMenu.Action.Start: BeginMatch();break;
@@ -295,6 +306,7 @@ namespace Footera
             pause.Restore();
             menu?.ReleaseBackdrop();
             menu?.DisposePreviews();
+            cinema?.Dispose();
             audio?.Dispose();
             official?.Dispose();
             controls.Dispose();

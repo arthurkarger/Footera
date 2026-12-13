@@ -6,7 +6,7 @@ Futebol 3D offline em Unity 6 (6000.0.83f1), C# e URP 17.0.4. Você escolhe os d
 
 Em **Jogar agora**, escolha cada lado separadamente. As setas de cima mudam o país e a liga. As de baixo alternam os clubes. O botão central inverte os lados. Toque em Titular ou Reserva para vestir o time de linha. Goleiro mostra uma prévia e mantém a escolha indicada pela marca de seleção.
 
-O menu salva os clubes e uniformes ao entrar em campo, além do volume e do limite de 30 ou 60 FPS. No PC, navegue com setas ou Tab e confirme com Enter. Esc volta ou pausa. O estádio 3D e os jogadores só são criados ao entrar em campo.
+O menu salva os clubes e uniformes ao entrar em campo, além do volume e do limite de 30 ou 60 FPS. No PC, navegue com setas ou Tab e confirme com Enter. Esc volta ou pausa. Na tela inicial, um jogador de linha sorteado entre os clubes disponíveis executa seis movimentos em ordem variável. A cena é suspensa nas outras telas e liberada ao iniciar a partida. Se os shaders da abertura não forem compatíveis, o menu usa a imagem do estádio.
 
 Veja os [20 clubes, OVRs, planos e créditos](CLUBES.md).
 
