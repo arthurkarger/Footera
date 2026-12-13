@@ -20,20 +20,20 @@ namespace Footera
         static readonly int Subject=Shader.PropertyToID("_Subject"), Leather=Shader.PropertyToID("_Leather"),
             Stand=Shader.PropertyToID("_Stand"), Footprints=Shader.PropertyToID("_Footprints");
 
-        internal static MenuCinema Create(Transform parent,Texture stadium)
+        internal static MenuCinema Create(Transform parent)
         {
             var light=Resources.Load<Shader>("Menu/KitLight");
             var arena=Resources.Load<Shader>("Menu/Arena");
-            if(!light || !arena || !stadium || !light.isSupported || !arena.isSupported) return null;
-            return new MenuCinema(parent,stadium,light,arena);
+            if(!light || !arena || !light.isSupported || !arena.isSupported) return null;
+            return new MenuCinema(parent,light,arena);
         }
 
-        MenuCinema(Transform parent,Texture stadium,Shader light,Shader arena)
+        MenuCinema(Transform parent,Shader light,Shader arena)
         {
             stage=new GameObject("Footera • Abertura").transform;
             stage.SetParent(parent,false);
             fabric=new Material(light);
-            ground=new Material(arena){mainTexture=stadium};
+            ground=new Material(arena);
             art=new PitchArt(fabric);
             ball=art.Spawn("Bola",art.Ball,stage);
             var actor=new GameObject("Atleta").transform;

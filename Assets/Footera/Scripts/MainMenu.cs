@@ -9,16 +9,13 @@ namespace Footera
         enum Page { Home, Teams, Preferences, Guide, Credits, Pause, Squad, Restart, Leave, Result }
         const string VolumeKey="Footera.Menu.Volume", FpsKey="Footera.Menu.Fps";
         readonly GlassUI ui=new GlassUI();
-        readonly Texture2D stadium=Resources.Load<Texture2D>("Menu/Night");
         readonly string version="OFFLINE     /     v"+Application.version;
-        RenderTexture frost;
         float volume,opened;
         int fps;
         bool dragging;
         Page page,next;
         Action command;
         float W => ui.Width;
-        internal Texture Stadium => stadium;
         internal bool Live { get; set; }
         internal float Dissolve { get; set; }
         internal bool HomeVisible => !InMatch && next==Page.Home;
@@ -34,25 +31,6 @@ namespace Footera
             Application.targetFrameRate=fps;
             LoadSquad();
             Show(Page.Home);
-        }
-
-        // A single filtered copy behind secondary screens keeps the stadium
-        // lights from competing with the type. Release it before loading a match.
-        internal void PrepareBackdrop()
-        {
-            if(!stadium || frost) return;
-            var active=RenderTexture.active;
-            frost=RenderTexture.GetTemporary(240,135,0,RenderTextureFormat.ARGB32);
-            frost.filterMode=FilterMode.Bilinear;
-            frost.wrapMode=TextureWrapMode.Clamp;
-            Graphics.Blit(stadium,frost);
-            RenderTexture.active=active;
-        }
-
-        internal void ReleaseBackdrop()
-        {
-            if(frost) RenderTexture.ReleaseTemporary(frost);
-            frost=null;
         }
 
         internal Action Consume()
@@ -110,8 +88,8 @@ namespace Footera
             if(Event.current.type==EventType.Repaint)
             {
                 bool live=Live && !InMatch && page==Page.Home;
-                if(!live && !InMatch && stadium)
-                    GUI.DrawTexture(full,page!=Page.Home && frost?(Texture)frost:stadium,ScaleMode.ScaleAndCrop);
+                if(!live && !InMatch)
+                    Box(full,new Color(.018f,.023f,.036f,1));
                 if(InMatch && frozen) GUI.DrawTexture(full,frozen,ScaleMode.ScaleAndCrop);
                 float dim=live?Dissolve:InMatch?.56f:page==Page.Home?.09f:.56f;
                 if(dim>0) Box(full,new Color(.012f,.019f,.03f,dim));

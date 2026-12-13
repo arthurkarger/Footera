@@ -38,8 +38,7 @@ namespace Footera
         void Awake()
         {
             menu = new MainMenu();
-            menu.PrepareBackdrop();
-            cinema=MenuCinema.Create(transform,menu.Stadium);
+            cinema=MenuCinema.Create(transform);
             menu.Live=cinema!=null;
             if(!FindAnyObjectByType<AudioListener>())
             {
@@ -58,7 +57,6 @@ namespace Footera
             menu.Live=false;
             soundtrack?.SetMenu(false);
             if(menuEar) menuEar.SetActive(false);
-            menu.ReleaseBackdrop();
             if(Application.isMobilePlatform) Input.multiTouchEnabled=true;
             match=new MatchModel(menu.ClubAt(0),menu.ClubAt(1),unchecked((uint)System.Environment.TickCount));
             material=new Material(kitShader) {name="Footera · campo e uniformes"};
@@ -304,7 +302,6 @@ namespace Footera
         void OnDestroy()
         {
             pause.Restore();
-            menu?.ReleaseBackdrop();
             menu?.DisposePreviews();
             cinema?.Dispose();
             audio?.Dispose();
